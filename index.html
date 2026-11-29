@@ -1778,7 +1778,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       };
       const lead = this.byId.get(t.leader), per = lead ? personaOf(lead) : null;
       if (lead && ai.rulerId !== lead.id) {
-        ai.rulerId = lead.id; ai.persona = per;
+        // a ruler who died in office is buried in the royal necropolis
+        if (ai.rulerId != null && ai.rulerName && !this.byId.get(ai.rulerId)) this.raiseTomb(t, ai.rulerName);
+        ai.rulerId = lead.id; ai.rulerName = lead.name; ai.persona = per;
         if (this.rateOk(t, 'ruler', 240)) this.emit('policy', `${lead.name} ${PERSONAS[per].label} now rules the ${t.name}.`, { tribe: t.id });
       }
       if (per) for (const k in PERSONAS[per].mult) sc[k] *= PERSONAS[per].mult[k];
@@ -2142,6 +2144,12 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       // the clearly stronger side calls it a victory and raises a monument facing the beaten foe
       const [win, lose] = A.members.size >= B.members.size ? [A, B] : [B, A];
       if (win.members.size >= lose.members.size * 1.2 && win.members.size >= 6 && (w.deaths >= 2 || yrs >= 2)) this.raiseVictory(win, lose);
+    }
+    raiseTomb(t, name) {
+      const v = t.tombs = t.tombs || []; v.push({ name, year: this.year(), era: t.era }); if (v.length > 5) v.shift();
+      const desert = ['desert', 'meso', 'sahel'].includes(STYLES[t.style] && STYLES[t.style].id);
+      const what = [`a barrow ringed with standing stones`, desert ? 'a stepped pyramid' : 'a royal burial mound', 'a stone tomb chapel', 'a pillared mausoleum', 'a marble mausoleum', 'a granite memorial with an eternal flame', 'a granite memorial with an eternal flame'][Math.min(6, t.era)];
+      if (this.rateOk(t, 'tomb', 60)) this.emit('policy', `${name}, ruler of the ${t.name}, was laid to rest in ${what}.`, { tribe: t.id });
     }
     raiseVictory(win, lose) {
       const v = win.victories = win.victories || [];
@@ -5578,6 +5586,125 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       }
     }
   }
+  // royal tombs: when a ruler dies, the nation buries them in its necropolis outside town, along an avenue of cypresses.
+  // Barrows ringed with stones in the Stone Age; pyramids, kurgans, tholos tombs or spirit-way mounds in antiquity (by culture);
+  // tomb chapels in the Middle Ages, pillared mausoleums in the 1700s, marble mausoleums with obelisks in the 1800s and
+  // granite memorials with an eternal flame after that. A new burial brings a funeral procession down the avenue.
+  const TOMB_SLOTS = [[0, -.36], [-.24, -.12], [.24, -.12], [-.24, .14], [.24, .14]];
+  function tombSite(t) {
+    if (!world.ext || !(t.tombs && t.tombs.length)) return null;
+    world.tombAt = world.tombAt || new Map();
+    const ext = (world.ext.get(t.id) || 2) + (t.walls ? 1.7 : .8), key = sim.ownerVersion + ':' + Math.round(ext * 2) + ':' + (world.sites || []).length, c = world.tombAt.get(t.id);
+    if (c && c.v === key) return c.site;
+    const avoid = (world.sites || []).map(st => [st.x, st.y, (st.len || 2) / 2 + 1]);
+    for (const f of [mineSite(t), lumberSite(t), beaconSite(t), oilSite(t), yardSite(t), obsSite(t), saltSite(t), drillSite(t), ranchSite(t), fishSite(t), huntSite(t), plagueSite(t), fairSite(t), t.port != null && coastSite(t), ...victorySpots(t), ...windSites(t)]) if (f) avoid.push([f.x, f.y, 1.8]);
+    for (const o of [...terraceSites(t), ...orchardSites(t)]) avoid.push([o.x, o.y, 1.4]);
+    for (const r of (sim.religions || new Map()).values()) { const h = holySite(r); if (h) for (const i of h.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.5]); }
+    const rc = raceSite(t); if (rc) for (const i of rc.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.3]);
+    for (const o of sim.tribes.values()) if (o !== t) for (const f of windSites(o)) avoid.push([f.x, f.y, 1.8]);   // neighbours' turbines
+    if (t.port != null) avoid.push([t.port % W + .5, ((t.port / W) | 0) + .5, 1.8]);
+    let best = null, bd = 1e9;
+    for (let dy = -11; dy <= 11; dy++) for (let dx = -11; dx <= 11; dx++) {
+      const x = t.camp.x + dx, y = t.camp.y + dy, d = Math.hypot(dx, dy); if (d < ext + .5 || d > ext + 6.5 || x < 2 || y < 2 || x >= W - 2 || y >= H - 2) continue;
+      const i = y * W + x, tr = sim.terrain[i]; if ((tr !== T.GRASS && tr !== T.SAND && tr !== T.HILLS && tr !== T.FARM) || (sim.owner[i] && sim.owner[i] !== t.id) || (sim.river && sim.river[i]) || (world.town && world.town[i]) || (world.rockAt && world.rockAt[i] >= 0)) continue;
+      let ok = true; for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (isWater(x + .5 + ox * .8, y + .5 + oy * .8)) ok = false;
+      if (!ok || avoid.some(([ux, uy, ur]) => Math.hypot(x + .5 - ux, y + .5 - uy) < ur)) continue;
+      const hs = [[-.5, -.55], [.5, -.55], [-.5, .55], [.5, .55], [0, 0]].map(([a, b]) => heightAt(x + .5 + a, y + .5 + b)), sl = Math.max(...hs) - Math.min(...hs); if (sl > .2) continue;
+      // a quiet spot a little apart, rising ground preferred
+      const score = Math.abs(d - ext - 2) + sl * 6 - (tr === T.HILLS ? .6 : 0) + (tr === T.FARM ? .8 : 0) + hash(x, y) * .5; if (score < bd) { bd = score; best = { i, x: x + .5, y: y + .5, h: Math.max(...hs) + .005, head: Math.atan2(-dx, -dy) }; }
+    }
+    world.tombAt.set(t.id, { v: key, site: best }); return best;
+  }
+  function tombOf(D, B, tb, sid, col, k) {
+    const era = Math.min(6, tb.era), stone = '#cfc6b2', S = ['steppe', 'nordic', 'desert', 'eastern', 'med', 'meso', 'sahel', 'indic', 'island', 'arctic', 'slavic'][sid] || 'steppe';
+    if (era === 0) {
+      part(D, 'dome', B, 0, -.02, 0, .1, .07, .1, '#76874a');
+      for (let q = 0; q < 7; q++) { const a = q * .9; part(D, 'box', B, Math.cos(a) * .14, -.01, Math.sin(a) * .14, .02, .05 + (q % 2) * .02, .015, '#9a958a', 0, -a, 0); }
+      return;
+    }
+    if (era === 1) {
+      if (S === 'desert' || S === 'meso' || S === 'sahel') {
+        // a stepped pyramid; the Meso style crowns it with a shrine
+        for (let s = 0; s < 4; s++) part(D, 'box', B, 0, -.01 + s * .04, 0, .22 - s * .05, .04, .22 - s * .05, S === 'sahel' ? '#b8865a' : '#d8c08a');
+        if (S === 'meso') { part(D, 'box', B, 0, .15, 0, .05, .04, .05, '#c8b8a0'); part(D, 'box', B, 0, -.01, .1, .03, .12, .06, '#c8b080', -.7, 0, 0); }
+        else part(D, 'pyr', B, 0, .15, 0, .04, .04, .04, '#e8d8a8');
+      } else if (S === 'eastern') {
+        // a round mound with a stele and a pair of guardian statues
+        part(D, 'dome', B, 0, -.02, -.02, .12, .08, .12, '#6f8448'); part(D, 'box', B, 0, -.01, .12, .03, .07, .012, stone);
+        for (const s of [-1, 1]) { part(D, 'box', B, s * .06, -.01, .17, .022, .035, .03, '#a8a090'); part(D, 'sphere', B, s * .06, .04, .175, .015, .015, .015, '#a8a090'); }
+      } else if (S === 'med' || S === 'indic' || S === 'island') {
+        // a stone tholos: a round drum under a corbelled dome, its doorway facing the avenue
+        part(D, 'cyl', B, 0, -.01, 0, .09, .06, .09, stone); part(D, 'dome', B, 0, .05, 0, .09, .07, .09, '#bfb6a0'); part(D, 'box', B, 0, -.01, .085, .03, .05, .01, '#3a342c');
+      } else {
+        // a kurgan barrow with a dolmen at its mouth
+        part(D, 'dome', B, 0, -.02, -.02, .13, .09, .13, '#6f8448');
+        for (const s of [-1, 1]) part(D, 'box', B, s * .025, -.01, .12, .012, .045, .03, '#8a857a'); part(D, 'box', B, 0, .035, .12, .07, .012, .04, '#8a857a');
+      }
+      return;
+    }
+    if (era === 2) {
+      // a stone tomb chapel: pitched roof in the west and north, a dome in the south, stacked eaves in the east
+      part(D, 'box', B, 0, -.01, 0, .12, .09, .14, stone);
+      if (S === 'desert' || S === 'indic' || S === 'sahel') part(D, 'dome', B, 0, .08, 0, .065, .06, .065, S === 'sahel' ? '#b8865a' : '#e8e0d0');
+      else if (S === 'eastern') for (let s = 0; s < 2; s++) part(D, 'pyr', B, 0, .08 + s * .045, 0, .1 - s * .03, .04, .12 - s * .03, '#3a3a40');
+      else { part(D, 'prism', B, 0, .08, 0, .14, .05, .15, '#6a5a4a'); part(D, 'box', B, 0, .13, .06, .006, .04, .006, '#8a857a'); part(D, 'box', B, 0, .15, .06, .025, .006, .006, '#8a857a'); }
+      part(D, 'box', B, 0, -.01, .071, .03, .055, .004, '#4a3a2c');
+      return;
+    }
+    if (era <= 4) {
+      // a pillared mausoleum on a plinth, domed in the 1700s; white marble with an obelisk in the 1800s
+      const mar = era === 4 ? '#ece8e0' : '#d8d0c0';
+      part(D, 'box', B, 0, -.01, 0, .19, .03, .19, '#b8b0a0'); part(D, 'box', B, 0, .02, 0, .11, .09, .11, mar);
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) part(D, 'cyl', B, sx * .075, .02, sz * .075, .01, .09, .01, mar);
+      part(D, 'box', B, 0, .11, 0, .17, .015, .17, mar);
+      if (era === 3) part(D, 'dome', B, 0, .125, 0, .065, .06, .065, '#8a9a8a'); else { part(D, 'pyr', B, 0, .125, 0, .09, .05, .09, '#c8c4bc'); part(D, 'pyr', B, .13, -.01, .1, .016, .22, .016, '#e8e4dc'); }
+      part(D, 'box', B, 0, .02, .056, .035, .06, .004, '#3a3a3a');
+      return;
+    }
+    // a granite memorial: a polished slab on a low plinth with a gilded line and an eternal flame
+    part(D, 'box', B, 0, -.01, 0, .18, .025, .12, '#4a4a50'); part(D, 'box', B, 0, .01, -.02, .14, .09, .025, '#2a2a30', -.15, 0, 0);
+    part(D, 'box', B, 0, .07, -.005, .1, .006, .027, '#d8b048', -.15, 0, 0);
+    part(D, 'cyl', B, 0, .01, .04, .02, .015, .02, '#6a6a6a'); const fl = 1 + Math.sin(clock * 11 + k) * .2; part(D, 'cone', B, 0, .025, .04, .012 * fl, .035 * fl, .012 * fl, '#ff9a3c');
+    if (world.night > .3 && world.beaconFires) { const p = new THREE.Vector3(0, .05, .04).applyMatrix4(B); world.beaconFires.push([p.x, p.y, p.z, .35, false, p.y - .05]); }
+  }
+  function necropolis(D, B, t, k) {
+    const era = Math.min(6, t.era), tombs = t.tombs, sid = t.style, col = t.color;
+    part(D, 'box', B, 0, -.3, 0, 1.0, .3, 1.15, '#7a9050');   // kept lawn
+    part(D, 'box', B, 0, -.005, .07, .09, .01, .95, era >= 5 ? '#c8c4bc' : '#b8a888');   // the avenue
+    for (let s = -1; s <= 1; s += 2) for (let q = 0; q < 5; q++) { const z = -.45 + q * .22; part(D, 'cyl', B, s * .44, -.01, z, .008, .03, .008, '#5a4030'); part(D, 'cone', B, s * .44, .02, z, .035, .17, .035, '#2f4a2a'); }   // cypresses
+    if (t.era >= 2) {
+      // a low wall all round and a gate onto the avenue
+      const wc = t.era >= 4 ? '#2a2a2a' : '#a89c88', wh = t.era >= 4 ? .05 : .035, ww = t.era >= 4 ? .006 : .025;
+      part(D, 'box', B, 0, -.01, -.56, .98, wh, ww, wc); for (const s of [-1, 1]) { part(D, 'box', B, s * .49, -.01, 0, ww, wh, 1.12, wc); part(D, 'box', B, s * .28, -.01, .56, .42, wh, ww, wc); part(D, 'box', B, s * .07, -.01, .56, .03, .12, .03, '#a89c88'); }
+      part(D, 'box', B, 0, .11, .56, .17, .025, .035, '#a89c88');
+    }
+    // the tombs, oldest at the head of the avenue, each facing it
+    tombs.forEach((tb, n) => { const [x, z] = TOMB_SLOTS[n % 5], face = n === 0 ? 0 : x < 0 ? Math.PI / 2 : -Math.PI / 2;
+      tombOf(D, B.clone().multiply(tmpM.makeTranslation(x, 0, z)).multiply(new THREE.Matrix4().makeRotationY(face).scale(new THREE.Vector3(1.3, 1.3, 1.3))), tb, sid, col, k + n); });
+    const person = (x, z, a, c, q, walk) => { const sw = walk ? Math.sin(clock * 4 + q) * .4 : 0;
+      for (const s of [-1, 1]) part(D, 'box', B, x + s * .01, 0, z, .012, .04, .012, '#2a2a2a', s * sw, a, 0);
+      part(D, 'box', B, x, .038, z, .032, .042, .022, c, 0, a, 0); part(D, 'sphere', B, x, .092, z, .016, .016, .016, '#c9a07a'); };
+    const last = tombs[tombs.length - 1], [tx, tz] = TOMB_SLOTS[(tombs.length - 1) % 5];
+    if (sim.year() - last.year <= 1) {
+      // a funeral: bearers carry the coffin down the avenue, mourners in dark clothes behind, a banner in the nation's colors ahead
+      const L = .6 + Math.abs(tz), f = (clock * .05 + k * .13) % 1, z0 = .55 - f * (.55 - tz - .12);
+      part(D, 'cyl', B, .0, -.01, z0 + .1, .004, .2, .004, '#6a5038'); part(D, 'box', B, .02, .15, z0 + .1, .04, .05, .004, col);
+      person(0, z0 + .1, Math.PI, '#2a2a30', 0, true);
+      for (const [x, z] of [[-.025, .03], [.025, .03], [-.025, -.05], [.025, -.05]]) person(x, z0 + z, Math.PI, '#2a2a30', x * 40 + z * 30, true);
+      part(D, 'box', B, 0, .07, z0 - .01, .04, .02, .12, era >= 4 ? '#3a2a20' : '#6a5038'); part(D, 'box', B, 0, .09, z0 - .01, .045, .004, .125, col);
+      for (let q = 0; q < 6; q++) person((q % 2 ? -.03 : .03), z0 - .12 - (q >> 1) * .06, Math.PI, ['#2a2a30', '#3a3a44', '#1e1e24'][q % 3], q + 3, true);
+      void L;
+    } else {
+      // a visitor or two laying flowers
+      for (let q = 0; q < 2; q++) { const n = (Math.floor(clock * .02 + k) + q * 2) % tombs.length, [x, z] = TOMB_SLOTS[n % 5], a = n === 0 ? 0 : x < 0 ? Math.PI / 2 : -Math.PI / 2;
+        const px = x * .35, pz = n === 0 ? z + .16 : z; person(px, pz, a + Math.PI, ['#5a6a8a', '#8a5a4a'][q], q, false); }
+    }
+    for (let q = 0; q < 3; q++) part(D, 'sphere', B, (tx * .55) + (q - 1) * .02, -.0, tz + (tombs.length === 1 ? .14 : 0), .012, .01, .012, ['#c83a2a', '#e8e0cc', '#e8c832'][q]);
+  }
+  function updateTombs() {
+    const D = world.dset;
+    for (const t of sim.tribes.values()) { const st = tombSite(t); if (st) necropolis(D, base(wx(st.x), st.h, wz(st.y), st.head, 1.1), t, t.id); }
+  }
   function updateLumber() {
     const D = world.dset;
     for (const t of sim.tribes.values()) {
@@ -6702,7 +6829,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       const B = base(wx(x), -.03 + Math.sin(clock * 2 + s.id) * .025, wz(y), s.heading, 1.1);
       if (s.merchant) merchant(world.dset, B, s.era, t.color, s.amt > 0 && s.mode === 'trade'); else ship(world.dset, B, s.era, t.color, STY(t.style), s.id);
     }
-    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
+    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
     const D = world.dset;
     for (const e of sim.effects) {
       if (e.type !== 'torpedo' && e.type !== 'missile') continue;
@@ -7235,6 +7362,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     for (const t of sim.tribes.values()) { const c = huntSite(t); if (c) world.siteClear.add(c.i); }   // and hunting lodges
     for (const t of sim.tribes.values()) { const c = fairSite(t); if (c) world.siteClear.add(c.i); }   // and fairgrounds
     for (const t of sim.tribes.values()) { const c = raceSite(t); if (c) for (const i of c.tiles) world.siteClear.add(i); }   // and race courses
+    for (const t of sim.tribes.values()) { const c = tombSite(t); if (c) world.siteClear.add(c.i); }   // and royal tombs
       // and the terraced hillsides   // and the hilltop beacon   // and a clearing for the logging camp
                       // and for observatories               // and for the shipyard
     for (const bw of borderWalls()) drawBorderWall(S, bw, lamps);
@@ -7499,6 +7627,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   window.addEventListener('focusHunt', e => { const ts = [...sim.tribes.values()].filter(t => huntSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__hunt = ts.length + (t ? ' ' + t.name + ' era ' + t.era + ' ' + huntSite(t).prey : ''); if (!t) return; const c = huntSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .3, a: c.head + Math.PI } })); });
   window.addEventListener('focusFair', e => { const ts = [...sim.tribes.values()].filter(t => fairSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__fair = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return; t._fairForce = true; const c = fairSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .15, d: e.detail.d || .35, a: c.head + 2.6 } })); });
   window.addEventListener('focusRace', e => { let ts = [...sim.tribes.values()].filter(t => raceSite(t)).sort((a, b) => a.id - b.id); if (e.detail.era !== undefined) { const f = ts.filter(t => Math.min(6, t.era) === e.detail.era); if (f.length) ts = f; } const t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__race = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return; const c = raceSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .2, d: e.detail.d || .45, a: c.head + 2.5 } })); });
+  window.addEventListener('focusTomb', e => { let ts = [...sim.tribes.values()].filter(t => t.members.size >= 5).sort((a, b) => a.id - b.id); const t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; if (!t) return;
+    // plant a line of past rulers so the necropolis shows: one tomb per earlier era, the newest just buried (with its funeral)
+    if (e.detail.make !== false) { const n = e.detail.n || Math.min(5, t.era + 1); t.tombs = []; for (let q = 0; q < n; q++) t.tombs.push({ name: 'Ruler ' + (q + 1), year: sim.year() - (n - 1 - q) * (e.detail.fresh === false ? 5 : 30) - (e.detail.fresh === false ? 5 : 0), era: Math.max(0, t.era - (n - 1 - q)) }); }
+    const c = tombSite(t); window.__tomb = ts.length + ' ' + t.name + ' era ' + t.era + (c ? '' : ' nosite'); if (!c) return; window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .15, d: e.detail.d || .32, a: c.head + 2.6 } })); });
   window.addEventListener('focusBridge', e => { const rs = []; for (const r of world.tradeRoads || []) { if (r.br === undefined) r.br = bridgesOf(r); for (const br of r.br) rs.push([r, br]); } if (e.detail.era !== undefined) { const f = rs.filter(([r]) => r.era === e.detail.era); if (f.length) rs.splice(0, rs.length, ...f); } const [r, br] = rs[(e.detail.i || 0) % Math.max(1, rs.length)] || []; window.__bridge = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era + ' S ' + br.S.toFixed(2) + ' H ' + br.H.toFixed(2) : ''); if (!r) return; window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: br.x, y: br.y, h: br.yc + br.H * .5, d: e.detail.d || .33, a: br.head + 1.3 } })); });
   window.addEventListener('focusCrossing', e => { const rs = (world.tradeRoads || []).filter(r => (r.c = crossingOf(r))), r = rs[(e.detail.i || 0) % Math.max(1, rs.length)]; window.__cross = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era : ''); if (!r) return; if (e.detail.war) { const w = { since: sim.tick, deaths: 0 }; r.a.wars.set(r.b.id, w); r.b.wars.set(r.a.id, w); } window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: r.c.x, y: r.c.y, h: r.c.h + .2, d: e.detail.d || .33, a: r.c.head + 1.1 } })); });
   window.addEventListener('focusObs', e => { const ts = [...sim.tribes.values()].filter(t => t.members.size >= 8 && obsSite(t)), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__obs = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return; const st = obsSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: st.x, y: st.y + .3, h: st.h, d: e.detail.d || .35 } })); });

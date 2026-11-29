@@ -238,6 +238,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Race courses](docs/race.png)
 
+- **Royal tombs:** when a ruler dies in office, the nation buries them in a walled necropolis outside town, along an avenue of cypresses, and the Chronicle records it. Each tomb keeps the style of its own age: a barrow ringed with standing stones, then a pyramid, kurgan, stone tholos or guarded burial mound depending on the culture, a tomb chapel in the Middle Ages, a domed pillared mausoleum in the 1700s, a marble mausoleum with an obelisk in the 1800s, and a granite memorial with an eternal flame in modern times. A new burial brings a funeral procession down the avenue, with a banner in the nation's colors ahead of the coffin.
+
+  ![Royal tombs](docs/tombs.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
