@@ -1686,7 +1686,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
           return null;
         case 'rebels':
           if (t.members.size < 8) return this.emit('rebel', `The ${t.name} are too few to rebel.`, { tribe: t.id });
-          this.emit('rebel', `Rebels rose up against ${l ? l.name + ' of the ' : 'the rulers of the '}${t.name}.`, { tribe: t.id });
+          t.rebelYear = this.year(); this.emit('rebel', `Rebels rose up against ${l ? l.name + ' of the ' : 'the rulers of the '}${t.name}.`, { tribe: t.id });
           this.split(t, false); return null;
         case 'rally': {
           if (!t.wars.size) return this.emit('army', `The ${t.name} are at peace and see no reason to march.`, { tribe: t.id });
@@ -1811,7 +1811,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
         this.emit('golden', `A golden age dawned for the ${t.name}. Poets, builders and thinkers flourish${lead ? ` under ${lead.name}` : ''}.`, { tribe: t.id });
       }
       if (pop >= 26 && (foodSec < .3 || t.wars.size) && this.r() < .05) {
-        this.emit('rebel', `Rebels rose up against ${lead ? lead.name + ' of the ' : 'the rulers of the '}${t.name}, angry at ${foodSec < .3 ? 'empty granaries' : 'the endless war'}.`, { tribe: t.id });
+        t.rebelYear = this.year(); this.emit('rebel', `Rebels rose up against ${lead ? lead.name + ' of the ' : 'the rulers of the '}${t.name}, angry at ${foodSec < .3 ? 'empty granaries' : 'the endless war'}.`, { tribe: t.id });
         this.split(t, false); if (!this.tribes.has(t.id)) return;
       }
       if (this.r() < .012) {
@@ -5705,6 +5705,106 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     const D = world.dset;
     for (const t of sim.tribes.values()) { const st = tombSite(t); if (st) necropolis(D, base(wx(st.x), st.h, wz(st.y), st.head, 1.1), t, t.id); }
   }
+  // prisons: a town of some size keeps a prison outside its walls. A log stockade with stocks in antiquity, a dungeon tower
+  // in the Middle Ages, a walled gaol with an exercise yard in the 1700s, a star-shaped penitentiary with a central watch
+  // tower in the 1800s, concrete cell blocks with watchtowers and searchlights in the 1900s and a floodlit, double-fenced
+  // high-security prison in the 2000s. After a rebellion the yard fills with captured rebels and the guard is doubled.
+  function jailSite(t) {
+    if (!world.ext || t.era < 1 || t.members.size < 10) return null;
+    world.jailAt = world.jailAt || new Map();
+    const ext = (world.ext.get(t.id) || 2) + (t.walls ? 1.7 : .8), key = sim.ownerVersion + ':' + Math.round(ext * 2) + ':' + (world.sites || []).length + ':' + (t.tombs ? t.tombs.length : 0), c = world.jailAt.get(t.id);
+    if (c && c.v === key) return c.site;
+    const avoid = (world.sites || []).map(st => [st.x, st.y, (st.len || 2) / 2 + 1]);
+    for (const f of [mineSite(t), lumberSite(t), beaconSite(t), oilSite(t), yardSite(t), obsSite(t), saltSite(t), drillSite(t), ranchSite(t), fishSite(t), huntSite(t), plagueSite(t), fairSite(t), tombSite(t), t.port != null && coastSite(t), ...victorySpots(t), ...windSites(t)]) if (f) avoid.push([f.x, f.y, 1.8]);
+    for (const o of [...terraceSites(t), ...orchardSites(t)]) avoid.push([o.x, o.y, 1.4]);
+    for (const r of (sim.religions || new Map()).values()) { const h = holySite(r); if (h) for (const i of h.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.5]); }
+    const rc = raceSite(t); if (rc) for (const i of rc.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.3]);
+    // neighbours' works outside their own towns
+    for (const o of sim.tribes.values()) if (o !== t && Math.hypot(o.camp.x - t.camp.x, o.camp.y - t.camp.y) < 20) for (const f of [...windSites(o), ranchSite(o), drillSite(o), fairSite(o), tombSite(o), mineSite(o), lumberSite(o), huntSite(o)]) if (f) avoid.push([f.x, f.y, 1.8]);
+    if (t.port != null) avoid.push([t.port % W + .5, ((t.port / W) | 0) + .5, 1.8]);
+    let best = null, bd = 1e9;
+    for (let dy = -11; dy <= 11; dy++) for (let dx = -11; dx <= 11; dx++) {
+      const x = t.camp.x + dx, y = t.camp.y + dy, d = Math.hypot(dx, dy); if (d < ext + .5 || d > ext + 6.5 || x < 2 || y < 2 || x >= W - 2 || y >= H - 2) continue;
+      const i = y * W + x, tr = sim.terrain[i]; if ((tr !== T.GRASS && tr !== T.SAND && tr !== T.HILLS && tr !== T.FARM) || (sim.owner[i] && sim.owner[i] !== t.id) || (sim.river && sim.river[i]) || (world.town && world.town[i]) || (world.rockAt && world.rockAt[i] >= 0)) continue;
+      let ok = true; for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) { const px = x + .5 + ox * .65, py = y + .5 + oy * .65; if (isWater(px, py) || (world.town && world.town[Math.floor(py) * W + Math.floor(px)])) ok = false; }
+      if (!ok || avoid.some(([ux, uy, ur]) => Math.hypot(x + .5 - ux, y + .5 - uy) < ur)) continue;
+      const hs = [[-.5, -.5], [.5, -.5], [-.5, .5], [.5, .5], [0, 0]].map(([a, b]) => heightAt(x + .5 + a, y + .5 + b)), sl = Math.max(...hs) - Math.min(...hs); if (sl > .2) continue;
+      // close to town but on the far side from the road in, on bare ground
+      const score = Math.abs(d - ext - 1.5) + sl * 6 + (tr === T.FARM ? .8 : 0) + hash(x + 3, y) * .5; if (score < bd) { bd = score; best = { i, x: x + .5, y: y + .5, h: Math.max(...hs) + .005, head: Math.atan2(-dx, -dy) }; }
+    }
+    world.jailAt.set(t.id, { v: key, site: best }); return best;
+  }
+  function prison(D, B, t, k) {
+    const era = Math.min(6, t.era), col = t.color, night = world.night || 0, lit = night > .3;
+    const riot = t.rebelYear != null && sim.year() - t.rebelYear <= 3;
+    part(D, 'box', B, 0, -.3, 0, 1.05, .3, 1.05, era >= 5 ? '#9a9890' : era >= 3 ? '#a8a090' : '#8a8a5a');   // the grounds
+    const man = (x, z, a, c, q, walk, hat) => { const sw = walk ? Math.sin(clock * 4 + q) * .4 : 0;
+      for (const s of [-1, 1]) part(D, 'box', B, x + s * .01, 0, z, .012, .04, .012, '#2a2a2a', s * sw, a, 0);
+      part(D, 'box', B, x, .038, z, .032, .042, .022, c, 0, a, 0); part(D, 'sphere', B, x, .092, z, .016, .016, .016, '#c9a07a'); if (hat) part(D, 'cyl', B, x, .1, z, .018, .012, .018, hat); };
+    const garb = era <= 3 ? '#8a7a60' : era === 4 ? '#d8d0c0' : era === 5 ? '#6a7a8a' : '#e07a2a', guard = era <= 2 ? col : era <= 4 ? '#2a3048' : '#2a2e34';
+    // inmates walk the yard in a slow ring; more of them after a rising
+    const yard = (cx, cz, r, n) => { for (let q = 0; q < n; q++) { const a = clock * .25 + q * 6.283 / n + k; man(cx + Math.cos(a) * r, cz + Math.sin(a) * r, -a, garb, q, true); } };
+    const ni = riot ? 9 : 4;
+    const fence = (w, d, h, c, th) => { for (const s of [-1, 1]) { part(D, 'box', B, 0, -.01, s * d / 2, w, h, th, c); part(D, 'box', B, s * w / 2, -.01, 0, th, h, d, c); } };
+    const tower = (x, z, h, c, roof, q) => { part(D, 'box', B, x, -.01, z, .06, h, .06, c); part(D, 'box', B, x, h, z, .09, .045, .09, era >= 5 ? '#c8ccd0' : c); part(D, 'pyr', B, x, h + .045, z, .065, .04, .065, roof);
+      if (lit && era >= 5) { const a = clock * .6 + q * 1.7; part(D, 'box', B, x, h + .045, z, .03, .02, .03, '#fff6c8');
+        if (world.beaconFires) { const p = new THREE.Vector3(x + Math.sin(a) * .25, .02, z + Math.cos(a) * .25).applyMatrix4(B); world.beaconFires.push([p.x, p.y + .05, p.z, .5, false, p.y]); } } };
+    if (era === 1) {
+      // a log stockade: sharpened stakes around a pen, stocks by the gate, a guard with a spear
+      for (let q = 0; q < 32; q++) { const a = q / 32 * 6.283, x = Math.cos(a) * .36, z = Math.sin(a) * .36; if (Math.abs(a - 1.571) < .2) continue; part(D, 'cyl', B, x, -.01, z, .018, .16, .018, '#6a5038'); part(D, 'cone', B, x, .15, z, .018, .03, .018, '#5a4030'); }
+      part(D, 'box', B, -.1, -.01, -.1, .2, .1, .16, '#7a6048'); part(D, 'prism', B, -.1, .09, -.1, .22, .06, .18, '#a89060');
+      yard(.1, .06, .12, riot ? 6 : 3);
+      part(D, 'box', B, .14, -.01, .47, .015, .06, .015, '#6a5038'); part(D, 'box', B, .22, -.01, .47, .015, .06, .015, '#6a5038'); part(D, 'box', B, .18, .05, .47, .14, .025, .02, '#8a6a48');
+      man(.18, .45, 0, garb, 7, false); man(-.05, .44, 0, guard, 8, false); part(D, 'cyl', B, -.03, -.01, .44, .004, .16, .004, '#6a5038');
+      return;
+    }
+    if (era === 2) {
+      // a dungeon tower inside a curtain wall, barred slits, a pillory in the bailey
+      fence(.8, .8, .14, '#a89c88', .05);
+      part(D, 'cyl', B, -.12, -.01, -.12, .14, .42, .14, '#a89c88'); part(D, 'cyl', B, -.12, .41, -.12, .16, .04, .16, '#9a8e7a');
+      for (let q = 0; q < 8; q++) { const a = q * .785; part(D, 'box', B, -.12 + Math.cos(a) * .15, .44, -.12 + Math.sin(a) * .15, .035, .035, .035, '#9a8e7a'); }
+      for (const y of [.12, .24, .34]) part(D, 'box', B, -.12, y, .02, .012, .04, .02, '#1a1a1a');
+      part(D, 'box', B, .2, -.01, .15, .015, .1, .015, '#6a5038'); part(D, 'box', B, .2, .09, .15, .09, .03, .02, '#6a5038'); man(.2, .13, 0, garb, 3, false);
+      yard(.15, -.15, .1, riot ? 5 : 2);
+      part(D, 'box', B, 0, -.01, .4, .12, .16, .06, '#6a5a48'); man(-.08, .47, 0, guard, 4, false); if (riot) man(.08, .47, 0, guard, 5, false);
+      return;
+    }
+    if (era === 3) {
+      // a walled gaol: a stone block with barred windows, a high wall and the exercise yard in front
+      fence(.86, .86, .16, '#b8ae98', .04);
+      part(D, 'box', B, 0, -.01, -.2, .62, .22, .24, '#b8ae98'); part(D, 'prism', B, 0, .21, -.2, .64, .08, .26, '#5a5450');
+      for (let q = 0; q < 7; q++) for (const y of [.05, .13]) part(D, 'box', B, -.27 + q * .09, y, -.075, .03, .04, .005, '#2a2a2a');
+      yard(0, .16, .15, ni);
+      part(D, 'box', B, 0, -.01, .43, .14, .2, .06, '#9a8e7a'); part(D, 'box', B, 0, -.01, .462, .06, .1, .005, '#3a3028');
+      man(-.11, .5, 0, guard, 6, false, '#2a2a2a'); if (riot) man(.11, .5, 0, guard, 7, false, '#2a2a2a');
+      return;
+    }
+    if (era === 4) {
+      // a star-shaped penitentiary: cell wings radiate from a central watch tower, all behind a high brick wall
+      fence(.94, .94, .2, '#9a5a44', .04);
+      for (let q = 0; q < 4; q++) { const a = q * 1.571 + .785, cx = Math.cos(a) * .2, cz = Math.sin(a) * .2;
+        part(D, 'box', B, cx, -.01, cz, .32, .14, .1, '#a86a50', 0, -a, 0); part(D, 'prism', B, cx, .13, cz, .34, .05, .12, '#4a4a50', 0, -a, 0); }
+      part(D, 'cyl', B, 0, -.01, 0, .07, .3, .07, '#b87a5a'); part(D, 'cone', B, 0, .29, 0, .09, .08, .09, '#4a4a50'); part(D, 'cyl', B, 0, .25, 0, .072, .02, .072, lit ? '#ffe8a0' : '#3a4050');
+      yard(.3, .28, .07, riot ? 5 : 2); yard(-.3, .28, .07, riot ? 4 : 2);
+      part(D, 'box', B, 0, -.01, .45, .16, .24, .08, '#9a5a44'); part(D, 'box', B, 0, .23, .45, .1, .06, .06, '#9a5a44'); man(-.12, .52, 0, guard, 6, false, '#2a3048'); if (riot) man(.12, .52, 0, guard, 7, false, '#2a3048');
+      return;
+    }
+    // concrete cell blocks, a yard with a ball court, guard towers at the corners; the 2000s add a second fence, floodlights and cameras
+    const cc = era >= 6 ? '#e4e4e0' : '#b4b2aa';
+    fence(.96, .96, .2, era >= 6 ? '#cfd2d4' : '#a8a8a0', .03); for (let q = 0; q < 24; q++) part(D, 'cyl', B, -.48 + (q % 12) * .087, .2, q < 12 ? -.48 : .48, .012, .012, .012, '#7a7a7a', 0, 0, Math.PI / 2);   // wire coils
+    if (era >= 6) { for (const s of [-1, 1]) { part(D, 'box', B, 0, -.01, s * .53, 1.08, .16, .005, '#8a8e90'); part(D, 'box', B, s * .54, -.01, 0, .005, .16, 1.08, '#8a8e90'); } }
+    for (const [x, w] of [[-.22, .34], [.22, .34]]) { part(D, 'box', B, x, -.01, -.2, w, .2, .16, cc); for (let q = 0; q < 6; q++) for (const y of [.04, .1, .16]) part(D, 'box', B, x - .14 + q * .056, y, -.118, .025, .02, .004, lit ? '#f8e8b0' : '#4a5058'); }
+    part(D, 'box', B, 0, -.005, .18, .44, .008, .3, era >= 6 ? '#5a8a5a' : '#8a8a84'); part(D, 'box', B, 0, -.0, .18, .44, .004, .004, '#e8e8e4');
+    for (const s of [-1, 1]) { part(D, 'cyl', B, s * .2, -.01, .18, .005, .09, .005, '#d8d8d8'); part(D, 'box', B, s * .2, .08, .18, .005, .03, .04, '#f0f0f0'); }
+    yard(0, .18, .12, ni);
+    let q = 0; for (const [x, z] of [[-.44, -.44], [.44, -.44], [-.44, .44], [.44, .44]]) tower(x, z, .3, era >= 6 ? '#d8dadc' : '#9a9a94', '#4a4e54', q++);
+    part(D, 'box', B, 0, -.01, .48, .2, .12, .05, cc); man(-.06, .53, 0, guard, 9, false, '#2a2e34'); if (riot) man(.06, .53, 0, guard, 10, false, '#2a2e34');
+    if (era >= 6) for (const [x, z] of [[-.3, .44], [.3, .44], [0, -.44]]) { part(D, 'cyl', B, x, -.01, z, .006, .22, .006, '#8a8a8a'); part(D, 'box', B, x, .22, z, .03, .015, .04, '#2a2a2a', -.4, 0, 0); }
+  }
+  function updatePrisons() {
+    const D = world.dset;
+    for (const t of sim.tribes.values()) { const st = jailSite(t); if (st) prison(D, base(wx(st.x), st.h, wz(st.y), st.head, 1.1), t, t.id); }
+  }
   function updateLumber() {
     const D = world.dset;
     for (const t of sim.tribes.values()) {
@@ -6829,7 +6929,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       const B = base(wx(x), -.03 + Math.sin(clock * 2 + s.id) * .025, wz(y), s.heading, 1.1);
       if (s.merchant) merchant(world.dset, B, s.era, t.color, s.amt > 0 && s.mode === 'trade'); else ship(world.dset, B, s.era, t.color, STY(t.style), s.id);
     }
-    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
+    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
     const D = world.dset;
     for (const e of sim.effects) {
       if (e.type !== 'torpedo' && e.type !== 'missile') continue;
@@ -7363,6 +7463,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     for (const t of sim.tribes.values()) { const c = fairSite(t); if (c) world.siteClear.add(c.i); }   // and fairgrounds
     for (const t of sim.tribes.values()) { const c = raceSite(t); if (c) for (const i of c.tiles) world.siteClear.add(i); }   // and race courses
     for (const t of sim.tribes.values()) { const c = tombSite(t); if (c) world.siteClear.add(c.i); }   // and royal tombs
+    for (const t of sim.tribes.values()) { const c = jailSite(t); if (c) world.siteClear.add(c.i); }   // and prisons
       // and the terraced hillsides   // and the hilltop beacon   // and a clearing for the logging camp
                       // and for observatories               // and for the shipyard
     for (const bw of borderWalls()) drawBorderWall(S, bw, lamps);
@@ -7631,6 +7732,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     // plant a line of past rulers so the necropolis shows: one tomb per earlier era, the newest just buried (with its funeral)
     if (e.detail.make !== false) { const n = e.detail.n || Math.min(5, t.era + 1); t.tombs = []; for (let q = 0; q < n; q++) t.tombs.push({ name: 'Ruler ' + (q + 1), year: sim.year() - (n - 1 - q) * (e.detail.fresh === false ? 5 : 30) - (e.detail.fresh === false ? 5 : 0), era: Math.max(0, t.era - (n - 1 - q)) }); }
     const c = tombSite(t); window.__tomb = ts.length + ' ' + t.name + ' era ' + t.era + (c ? '' : ' nosite'); if (!c) return; window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .15, d: e.detail.d || .32, a: c.head + 2.6 } })); });
+  window.addEventListener('focusJail', e => { let ts = [...sim.tribes.values()].filter(t => jailSite(t)).sort((a, b) => a.id - b.id); const t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__jail = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return; if (e.detail.riot) t.rebelYear = sim.year();
+    const c = jailSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .15, d: e.detail.d || .32, a: c.head + 2.6 } })); });
   window.addEventListener('focusBridge', e => { const rs = []; for (const r of world.tradeRoads || []) { if (r.br === undefined) r.br = bridgesOf(r); for (const br of r.br) rs.push([r, br]); } if (e.detail.era !== undefined) { const f = rs.filter(([r]) => r.era === e.detail.era); if (f.length) rs.splice(0, rs.length, ...f); } const [r, br] = rs[(e.detail.i || 0) % Math.max(1, rs.length)] || []; window.__bridge = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era + ' S ' + br.S.toFixed(2) + ' H ' + br.H.toFixed(2) : ''); if (!r) return; window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: br.x, y: br.y, h: br.yc + br.H * .5, d: e.detail.d || .33, a: br.head + 1.3 } })); });
   window.addEventListener('focusCrossing', e => { const rs = (world.tradeRoads || []).filter(r => (r.c = crossingOf(r))), r = rs[(e.detail.i || 0) % Math.max(1, rs.length)]; window.__cross = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era : ''); if (!r) return; if (e.detail.war) { const w = { since: sim.tick, deaths: 0 }; r.a.wars.set(r.b.id, w); r.b.wars.set(r.a.id, w); } window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: r.c.x, y: r.c.y, h: r.c.h + .2, d: e.detail.d || .33, a: r.c.head + 1.1 } })); });
   window.addEventListener('focusObs', e => { const ts = [...sim.tribes.values()].filter(t => t.members.size >= 8 && obsSite(t)), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__obs = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return; const st = obsSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: st.x, y: st.y + .3, h: st.h, d: e.detail.d || .35 } })); });

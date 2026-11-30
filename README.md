@@ -242,6 +242,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Royal tombs](docs/tombs.png)
 
+- **Prisons:** a town of some size keeps a prison outside town, where inmates walk the yard under guard. It starts as a log stockade with stocks at the gate, then becomes a dungeon tower inside a curtain wall, a walled stone gaol, and a star-shaped brick penitentiary with a central watch tower. In the 1900s it is a set of concrete cell blocks with corner watchtowers and sweeping searchlights at night, and in the 2000s a double-fenced high-security prison with cameras and inmates in orange. After a rebellion the yard fills with captured rebels and the guard at the gate is doubled.
+
+  ![Prisons](docs/prisons.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
