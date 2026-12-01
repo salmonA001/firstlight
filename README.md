@@ -246,6 +246,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Prisons](docs/prisons.png)
 
+- **Theatres:** a town of some size builds a place for plays and shows just outside town, on a hillside when it can. Antiquity has a stone theatre with curved tiers of spectators facing masked actors, the Middle Ages a pageant wagon with a painted backdrop and a standing crowd, the 1700s a round timber playhouse open to the sky, and the 1800s a domed opera house with a columned portico and lit windows. The 1900s bring a drive-in cinema with rows of parked cars, and the 2000s an open-air concert bowl with a band, big screens and a lighting rig that glows at night.
+
+  ![Theatres](docs/theatres.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
