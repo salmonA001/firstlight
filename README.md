@@ -250,6 +250,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Theatres](docs/theatres.png)
 
+- **Gardens:** from the Middle Ages on, a prosperous town lays out gardens just outside town, with visitors strolling the paths. It starts as a walled herb garden with square beds, a well and gardeners at work. In the 1700s it is a formal garden of clipped hedges, topiary and a fountain with a pavilion, and in the 1800s a park with a glass palm house, a lily pond with a footbridge and gas lamps. The 1900s bring a public park with a bandstand, paddle boats and picnics, and the 2000s a botanic garden under glass domes that glow at night.
+
+  ![Gardens](docs/gardens.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
