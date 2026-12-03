@@ -254,6 +254,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Gardens](docs/gardens.png)
 
+- **Arsenals:** a nation at war, set on building its army, or simply large keeps its weapons outside town, with haulers carrying arms out through the gate (more of them in wartime). It starts as a weaponsmith's yard with racks of spears, then a stone armoury with a forge and shields on the wall. In the 1700s it is a turf-covered powder magazine with a cannon park and piles of round shot, and in the 1800s a brick cannon foundry with smoking chimneys. The 1900s bring a munitions works with a rail siding, and the 2000s a fenced depot of earth-covered bunkers with trucks and floodlights.
+
+  ![Arsenals](docs/arsenals.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
