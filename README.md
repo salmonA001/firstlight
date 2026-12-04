@@ -258,6 +258,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Arsenals](docs/arsenals.png)
 
+- **Explorers' camps:** growing nations send scouts into unclaimed land beyond their borders. Their camp changes with the era: a fire and hide shelters with a cairn, tents and pack mules, a surveying party with a theodolite, a covered wagon with riflemen, a jeep with a radio mast and weather balloon, and in the 2000s prefab modules with a satellite dish and a drone. A scout keeps walking out and back.
+
+  ![Explorers' camps](docs/explorers.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
