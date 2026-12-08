@@ -2141,6 +2141,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       A.wars.delete(B.id); B.wars.delete(A.id);
       const yrs = Math.max(1, Math.round((this.tick - w.since) / YEAR));
       this.emit('peace', `The ${A.name} and the ${B.name} made peace after ${yrs} year${yrs === 1 ? '' : 's'} of war and ${w.deaths} dead.`, { tribe: A.id, other: B.id });
+      A.treaty = { with: B.id, year: this.year(), era: Math.max(A.era, B.era) };   // envoys meet halfway to sign it
       // the clearly stronger side calls it a victory and raises a monument facing the beaten foe
       const [win, lose] = A.members.size >= B.members.size ? [A, B] : [B, A];
       if (win.members.size >= lose.members.size * 1.2 && win.members.size >= 6 && (w.deaths >= 2 || yrs >= 2)) this.raiseVictory(win, lose);
@@ -6563,6 +6564,114 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     const D = world.dset;
     for (const t of sim.tribes.values()) { const st = airbaseSite(t); if (st) airbase(D, base(wx(st.x), st.h, wz(st.y), st.head, 1), t, t.id); }
   }
+  // peace summits: when two nations end a war their envoys meet halfway between the two capitals, and the meeting place
+  // stays for some years. Chiefs at a fire under two standards in antiquity, a striped royal pavilion with a feast table in
+  // the Middle Ages, a garden pavilion with a long treaty table in the 1700s, a columned conference hall in the 1800s, a
+  // summit hall with flags and black cars in the 1900s, and a glass conference centre with a helipad and press vans in the
+  // 2000s. Both nations' flags fly side by side.
+  const TREATY_YEARS = 8;
+  function treatyOf(t) {
+    const tr = t.treaty; if (!tr || sim.year() - tr.year > TREATY_YEARS) return null;
+    const o = sim.tribes.get(tr.with); if (!o || o.wars.has(t.id)) return null;
+    return { o, tr };
+  }
+  function peaceSite(t) {
+    const c0 = treatyOf(t); if (!c0 || !world.ext) return null;
+    world.peaceAt = world.peaceAt || new Map();
+    const { o, tr } = c0, key = sim.ownerVersion + ':' + tr.year + ':' + o.id + ':' + (world.sites || []).length, c = world.peaceAt.get(t.id);
+    if (c && c.v === key) return c.site;
+    const mx = (t.camp.x + o.camp.x) / 2 + .5, my = (t.camp.y + o.camp.y) / 2 + .5;
+    const avoid = (world.sites || []).map(st => [st.x, st.y, (st.len || 2) / 2 + 1]);
+    for (const q of [t, o]) {
+      for (const f of [mineSite(q), lumberSite(q), beaconSite(q), oilSite(q), obsSite(q), drillSite(q), ranchSite(q), huntSite(q), fairSite(q), tombSite(q), jailSite(q), stageSite(q), gardenSite(q), arsenalSite(q), exploreSite(q), ...victorySpots(q), ...windSites(q)]) if (f) avoid.push([f.x, f.y, 1.8]);
+      const rc = raceSite(q); if (rc) for (const i of rc.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.4]);
+      const ab = airbaseSite(q); if (ab) for (const i of ab.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.2]);
+    }
+    let best = null, bd = 1e9;
+    for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
+      const x = Math.floor(mx) + dx, y = Math.floor(my) + dy; if (x < 2 || y < 2 || x >= W - 2 || y >= H - 2) continue;
+      const i = y * W + x, trn = sim.terrain[i]; if ((trn !== T.GRASS && trn !== T.SAND && trn !== T.HILLS && trn !== T.FARM) || (sim.river && sim.river[i]) || (world.rockAt && world.rockAt[i] >= 0)) continue;
+      let ok = true; for (let a = -1; a <= 1 && ok; a++) for (let b = -1; b <= 1; b++) { const px = x + .5 + b * .6, py = y + .5 + a * .6; if (isWater(px, py) || (world.town && world.town[Math.floor(py) * W + Math.floor(px)])) { ok = false; break; } }
+      if (!ok || avoid.some(([ux, uy, ur]) => Math.hypot(x + .5 - ux, y + .5 - uy) < ur)) continue;
+      const hs = [[-.5, -.5], [.5, -.5], [-.5, .5], [.5, .5], [0, 0]].map(([a, b]) => heightAt(x + .5 + a, y + .5 + b)), sl = Math.max(...hs) - Math.min(...hs); if (sl > .25) continue;
+      const score = Math.hypot(x + .5 - mx, y + .5 - my) + sl * 6 + (trn === T.FARM ? .8 : 0);
+      if (score < bd) { bd = score; best = { i, x: x + .5, y: y + .5, h: Math.max(...hs) + .005, head: Math.atan2(o.camp.x - t.camp.x, o.camp.y - t.camp.y) + Math.PI / 2 }; }
+    }
+    world.peaceAt.set(t.id, { v: key, site: best }); return best;
+  }
+  function peaceSummit(D, B, t, o, era, k) {
+    const lit = (world.night || 0) > .3, ca = t.color, cb = o.color;
+    const glow = (x, y, z, f) => { if (lit && world.beaconFires) { const p = new THREE.Vector3(x, y, z).applyMatrix4(B); world.beaconFires.push([p.x, p.y, p.z, f, false, p.y - y]); } };
+    const man = (x, z, a, c, q, hat) => { for (const s of [-1, 1]) part(D, 'box', B, x + s * .01, 0, z, .012, .04, .012, '#2a2a2a', 0, a, 0);
+      part(D, 'box', B, x, .038, z, .032, .045, .022, c, 0, a, 0); part(D, 'sphere', B, x, .095, z, .016, .016, .016, '#c9a07a'); if (hat) part(D, 'cyl', B, x, .108, z, .02, .012, .02, hat); };
+    const flag = (x, z, h, c) => { part(D, 'cyl', B, x, -.01, z, .006, h, .006, era <= 2 ? '#6a5038' : '#c8c8c8'); part(D, 'box', B, x + .045, h - .045, z, .09, .06, .004, c, 0, 0, Math.sin(clock * 4 + x * 9) * .2); };
+    const table = (w, c) => { part(D, 'box', B, 0, .045, 0, w, .012, .09, c); for (const s of [-1, 1]) part(D, 'box', B, s * (w / 2 - .02), -.01, 0, .015, .055, .07, c); };
+    // envoys of the two nations face each other across the middle; each side's flag behind it
+    const sides = (n, y0) => { for (let q = 0; q < n; q++) { const x = (q - (n - 1) / 2) * .07; man(x, -.11, 0, ca, q, era >= 4 ? '#1a1a1a' : null); man(x, .11, Math.PI, cb, q + 5, era >= 4 ? '#1a1a1a' : null); } };
+    part(D, 'box', B, 0, -.3, 0, 1.0, .3, 1.0, era >= 5 ? '#9a9a90' : era >= 3 ? '#8a9a62' : '#8a8a5a');
+    if (era <= 1) {
+      // chiefs at a council fire between two standards, a peace pipe passing round
+      const fl = .8 + Math.sin(clock * 9 + k) * .25; part(D, 'cone', B, 0, 0, 0, .03 * fl, .07 * fl, .03 * fl, '#ff8a3a'); glow(0, .05, 0, .5);
+      for (let q = 0; q < 6; q++) part(D, 'box', B, Math.cos(q * 1.05) * .04, -.005, Math.sin(q * 1.05) * .04, .012, .012, .05, '#6a6a64', 0, q * 1.05, 0);
+      for (let q = 0; q < 3; q++) { const a = q * .5 - .5; man(Math.sin(a) * .14, -Math.cos(a) * .14, a, ca, q); man(Math.sin(a) * .14, Math.cos(a) * .14, Math.PI - a, cb, q + 4); }
+      for (const [z, c] of [[-.32, ca], [.32, cb]]) { part(D, 'cyl', B, .25, -.01, z, .006, .35, .006, '#6a5038'); part(D, 'sphere', B, .25, .37, z, .03, .04, .03, c); for (const s of [-1, 1]) part(D, 'box', B, .25, .3, z + s * .02, .004, .08, .02, c, s * .3, 0, 0); }
+      part(D, 'prism', B, -.3, -.01, -.3, .14, .1, .16, '#7a6a52', 0, .3, 0); part(D, 'prism', B, -.3, -.01, .3, .14, .1, .16, '#7a6a52', 0, -.3, 0);
+      return;
+    }
+    if (era === 2) {
+      // a striped royal pavilion over a feast table, the two kings' banners, a guard at each side
+      for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) part(D, 'cyl', B, a * .22, -.01, b * .2, .008, .2, .008, '#8a6a48');
+      part(D, 'pyr', B, 0, .19, 0, .5, .14, .46, '#e8dcc0'); for (let q = 0; q < 5; q++) for (const z of [-.23, .23]) part(D, 'box', B, -.2 + q * .1, .15, z, .1, .05, .006, q % 2 ? ca : cb); for (let q = 0; q < 5; q++) for (const x of [-.25, .25]) part(D, 'box', B, x, .15, -.18 + q * .09, .006, .05, .09, q % 2 ? ca : cb);
+      part(D, 'sphere', B, 0, .34, 0, .02, .02, .02, '#d8a838'); table(.3, '#7a5a3a');
+      for (let q = 0; q < 4; q++) part(D, 'sphere', B, -.1 + q * .07, .065, 0, .015, .012, .015, q % 2 ? '#c8a838' : '#a83a2a');
+      sides(2); flag(-.38, -.32, .42, ca); flag(-.38, .32, .42, cb);
+      man(.38, -.3, 0, '#6a6a6a', 7); man(.38, .3, Math.PI, '#6a6a6a', 8); glow(0, .12, 0, .35);
+      return;
+    }
+    if (era === 3) {
+      // a garden pavilion with a white dome, a long treaty table with the document, clipped hedges and two flags
+      for (let q = 0; q < 8; q++) part(D, 'cyl', B, Math.cos(q * .785) * .2, -.01, Math.sin(q * .785) * .2, .012, .22, .012, '#ece4d0');
+      part(D, 'cyl', B, 0, .21, 0, .23, .03, .23, '#ece4d0'); part(D, 'dome', B, 0, .24, 0, .22, .12, .22, '#dcd8cc'); part(D, 'sphere', B, 0, .37, 0, .015, .03, .015, '#c8a838');
+      table(.26, '#6a3a2a'); part(D, 'box', B, 0, .053, 0, .06, .002, .04, '#f4ecd4');
+      sides(2); for (const z of [-.42, .42]) part(D, 'box', B, 0, -.01, z, .7, .06, .05, '#3a6a3a');
+      flag(-.4, -.2, .45, ca); flag(-.4, .2, .45, cb); glow(0, .2, 0, .35);
+      return;
+    }
+    if (era === 4) {
+      // a columned conference hall with a portico, carriages waiting at the steps, gas lamps
+      part(D, 'box', B, .05, -.02, 0, .4, .24, .5, '#e0d8c4'); part(D, 'prism', B, .05, .22, 0, .42, .09, .52, '#6a6e72');
+      for (let q = 0; q < 5; q++) part(D, 'cyl', B, -.18, -.02, -.16 + q * .08, .014, .22, .014, '#f0ece0'); part(D, 'prism', B, -.18, .2, 0, .1, .07, .4, '#e8e0cc', 0, Math.PI / 2, 0);
+      for (const z of [-.28, .28]) { part(D, 'box', B, -.36, .02, z, .08, .06, .12, '#2a2a2a'); miniHorse(D, B, -.36, z + (z > 0 ? .14 : -.14), k); }
+      for (let q = 0; q < 2; q++) { man(-.26, -.06 + q * .04, -1.57, ca, q, '#1a1a1a'); man(-.26, .06 + q * .04, -1.57, cb, q + 3, '#1a1a1a'); }
+      flag(.05, -.32, .5, ca); flag(.05, .32, .5, cb);
+      for (const z of [-.12, .12]) { part(D, 'cyl', B, -.42, -.01, z, .005, .14, .005, '#2a2a2a'); part(D, 'sphere', B, -.42, .15, z, .015, .02, .015, lit ? '#ffd080' : '#c8c8a8'); glow(-.42, .15, z, .3); }
+      return;
+    }
+    if (era === 5) {
+      // a summit hall with a row of flags, black cars at the door, photographers on the steps
+      part(D, 'box', B, .1, -.02, 0, .34, .2, .56, '#d8d4c8'); part(D, 'box', B, .1, .18, 0, .36, .02, .58, '#8a8a84');
+      for (let q = 0; q < 4; q++) part(D, 'box', B, -.071, .06, -.2 + q * .13, .003, .08, .07, lit ? '#ffe8a0' : '#5a7a9a');
+      for (let q = 0; q < 6; q++) flag(-.2, -.3 + q * .12, .42, q % 2 ? cb : ca);
+      for (const z of [-.3, .3]) { part(D, 'box', B, -.36, .015, z, .07, .045, .16, '#1a1a1e'); part(D, 'box', B, -.36, .05, z, .06, .03, .08, '#2a3a4a'); }
+      man(-.14, -.05, -1.57, ca, 1, '#1a1a1a'); man(-.14, .05, -1.57, cb, 2, '#1a1a1a');
+      for (let q = 0; q < 3; q++) { man(-.32, -.1 + q * .1, 1.57, '#5a5a5a', q + 4); if (Math.sin(clock * 3 + q * 2) > .9) part(D, 'sphere', B, -.29, .1, -.1 + q * .1, .02, .02, .02, '#ffffff'); }
+      glow(-.1, .1, 0, .4);
+      return;
+    }
+    // 2000s: a glass conference centre, a row of flags, a helipad with a helicopter, press vans with satellite dishes
+    part(D, 'box', B, .12, -.02, -.05, .34, .22, .5, '#9ab8c8'); part(D, 'box', B, .12, .2, -.05, .36, .02, .52, '#e8e8e8');
+    for (let q = 0; q < 4; q++) part(D, 'box', B, .12, .02 + q * .05, -.05, .345, .005, .505, '#e0e4e8');
+    for (let q = 0; q < 6; q++) flag(-.18, -.32 + q * .1, .44, q % 2 ? cb : ca);
+    part(D, 'cyl', B, .25, -.015, .36, .11, .01, .11, '#4a4e52'); part(D, 'box', B, .25, -.004, .36, .1, .002, .015, '#f0f0f0');
+    part(D, 'box', B, .25, .02, .36, .05, .04, .14, '#2a2e34'); part(D, 'box', B, .25, .07, .36, .3, .004, .02, '#3a3a3a', 0, clock * 6, 0);
+    for (const z of [.2, .38]) { part(D, 'box', B, -.36, .02, z, .08, .07, .14, '#f0f0f0'); part(D, 'dome', B, -.36, .1, z, .03, .015, .03, '#e8e8e8', -.9, 0, 0); }
+    man(-.08, -.05, -1.57, ca, 1); man(-.08, .05, -1.57, cb, 2); for (let q = 0; q < 3; q++) man(-.28, -.12 + q * .07, 1.57, '#4a5a6a', q + 4);
+    glow(.12, .1, -.05, .45);
+  }
+  function updatePeace() {
+    const D = world.dset;
+    for (const t of sim.tribes.values()) { const st = peaceSite(t); if (!st) continue; const { o, tr } = treatyOf(t); peaceSummit(D, base(wx(st.x), st.h, wz(st.y), st.head, 1.1), t, o, Math.min(6, tr.era), t.id); }
+  }
   function updateLumber() {
     const D = world.dset;
     for (const t of sim.tribes.values()) {
@@ -7687,7 +7796,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       const B = base(wx(x), -.03 + Math.sin(clock * 2 + s.id) * .025, wz(y), s.heading, 1.1);
       if (s.merchant) merchant(world.dset, B, s.era, t.color, s.amt > 0 && s.mode === 'trade'); else ship(world.dset, B, s.era, t.color, STY(t.style), s.id);
     }
-    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
+    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
     const D = world.dset;
     for (const e of sim.effects) {
       if (e.type !== 'torpedo' && e.type !== 'missile') continue;
@@ -8229,6 +8338,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     for (const t of sim.tribes.values()) { const c = navalSite(t); if (c) for (const i of c.clr) world.siteClear.add(i); }   // and naval bases
     for (const c of coveSites()) for (const i of c.clr) world.siteClear.add(i);   // and pirate coves
     for (const t of sim.tribes.values()) { const c = airbaseSite(t); if (c) for (const i of c.tiles) world.siteClear.add(i); }   // and airbases
+    for (const t of sim.tribes.values()) { const c = peaceSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) world.siteClear.add(c.i + d); }   // and peace summits
       // and the terraced hillsides   // and the hilltop beacon   // and a clearing for the logging camp
                       // and for observatories               // and for the shipyard
     for (const bw of borderWalls()) drawBorderWall(S, bw, lamps);
@@ -8515,6 +8625,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .5, a: c.head + 2.4 } })); });
   window.addEventListener('focusAirbase', e => { if (e.detail.mil) for (const t of sim.tribes.values()) if (t.members.size >= 10) t.ai.strategy = 'military'; const ts = [...sim.tribes.values()].filter(t => airbaseSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__airbase = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return;
     const c = airbaseSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .2, d: e.detail.d || .6, a: c.head + 1.1 } })); });
+  window.addEventListener('focusPeace', e => { if (e.detail.make) { const ts = [...sim.tribes.values()].sort((a, b) => a.id - b.id); for (let n = 0; n + 1 < ts.length; n += 2) { const [a, b] = [ts[n], ts[n + 1]]; const w = { since: sim.tick - 120, deaths: 3 }; a.wars.set(b.id, w); b.wars.set(a.id, w); sim.makePeace(a, b, w); } }
+    const ts = [...sim.tribes.values()].filter(t => peaceSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__peace = ts.length + (t ? ' ' + t.name + ' era ' + t.treaty.era : ''); if (!t) return;
+    const c = peaceSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .32, a: c.head + 2.4 } })); });
   window.addEventListener('focusBridge', e => { const rs = []; for (const r of world.tradeRoads || []) { if (r.br === undefined) r.br = bridgesOf(r); for (const br of r.br) rs.push([r, br]); } if (e.detail.era !== undefined) { const f = rs.filter(([r]) => r.era === e.detail.era); if (f.length) rs.splice(0, rs.length, ...f); } const [r, br] = rs[(e.detail.i || 0) % Math.max(1, rs.length)] || []; window.__bridge = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era + ' S ' + br.S.toFixed(2) + ' H ' + br.H.toFixed(2) : ''); if (!r) return; window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: br.x, y: br.y, h: br.yc + br.H * .5, d: e.detail.d || .33, a: br.head + 1.3 } })); });
   window.addEventListener('focusCrossing', e => { const rs = (world.tradeRoads || []).filter(r => (r.c = crossingOf(r))), r = rs[(e.detail.i || 0) % Math.max(1, rs.length)]; window.__cross = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era : ''); if (!r) return; if (e.detail.war) { const w = { since: sim.tick, deaths: 0 }; r.a.wars.set(r.b.id, w); r.b.wars.set(r.a.id, w); } window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: r.c.x, y: r.c.y, h: r.c.h + .2, d: e.detail.d || .33, a: r.c.head + 1.1 } })); });
   window.addEventListener('focusObs', e => { const ts = [...sim.tribes.values()].filter(t => t.members.size >= 8 && obsSite(t)), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__obs = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return; const st = obsSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: st.x, y: st.y + .3, h: st.h, d: e.detail.d || .35 } })); });
