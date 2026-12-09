@@ -6672,6 +6672,112 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     const D = world.dset;
     for (const t of sim.tribes.values()) { const st = peaceSite(t); if (!st) continue; const { o, tr } = treatyOf(t); peaceSummit(D, base(wx(st.x), st.h, wz(st.y), st.head, 1.1), t, o, Math.min(6, tr.era), t.id); }
   }
+  // allied markets: two allied nations hold a market where their lands meet, halfway between the capitals. Traders lay
+  // goods on mats in antiquity, a walled caravan market with a well in the Middle Ages, a trading company's warehouse
+  // with bales and a weighing beam in the 1700s, a covered exchange with a railway siding in the 1800s, a customs depot
+  // with lorries in the 1900s and a logistics hub stacked with containers and a gantry in the 2000s. Goods go back and
+  // forth: porters (later carts and trucks) cross from one side to the other in the two nations' colours.
+  function allyOf(t) {
+    let best = null, bd = 1e9;
+    for (const id of t.allies) { const o = sim.tribes.get(id); if (!o || o.id < t.id) continue; const d = Math.hypot(o.camp.x - t.camp.x, o.camp.y - t.camp.y); if (d < bd && d < 40) { bd = d; best = o; } }
+    return best;
+  }
+  function marketSite(t) {
+    if (!world.ext || t.era < 1) return null;
+    const o = allyOf(t); if (!o) return null;
+    world.marketAt = world.marketAt || new Map();
+    const key = sim.ownerVersion + ':' + o.id + ':' + (world.sites || []).length, c = world.marketAt.get(t.id);
+    if (c && c.v === key) return c.site;
+    const mx = (t.camp.x + o.camp.x) / 2 + .5, my = (t.camp.y + o.camp.y) / 2 + .5;
+    const avoid = (world.sites || []).map(st => [st.x, st.y, (st.len || 2) / 2 + 1]);
+    for (const q of [t, o]) {
+      for (const f of [mineSite(q), lumberSite(q), beaconSite(q), oilSite(q), obsSite(q), drillSite(q), ranchSite(q), huntSite(q), fairSite(q), tombSite(q), jailSite(q), stageSite(q), gardenSite(q), arsenalSite(q), exploreSite(q), peaceSite(q), ...victorySpots(q), ...windSites(q)]) if (f) avoid.push([f.x, f.y, 1.8]);
+      const rc = raceSite(q); if (rc) for (const i of rc.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.4]);
+      const ab = airbaseSite(q); if (ab) for (const i of ab.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.2]);
+    }
+    let best = null, bd = 1e9;
+    for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
+      const x = Math.floor(mx) + dx, y = Math.floor(my) + dy; if (x < 2 || y < 2 || x >= W - 2 || y >= H - 2) continue;
+      const i = y * W + x, trn = sim.terrain[i]; if ((trn !== T.GRASS && trn !== T.SAND && trn !== T.HILLS && trn !== T.FARM) || (sim.river && sim.river[i]) || (world.rockAt && world.rockAt[i] >= 0)) continue;
+      let ok = true; for (let a = -1; a <= 1 && ok; a++) for (let b = -1; b <= 1; b++) { const px = x + .5 + b * .6, py = y + .5 + a * .6; if (isWater(px, py) || (world.town && world.town[Math.floor(py) * W + Math.floor(px)])) { ok = false; break; } }
+      if (!ok || avoid.some(([ux, uy, ur]) => Math.hypot(x + .5 - ux, y + .5 - uy) < ur)) continue;
+      const hs = [[-.5, -.5], [.5, -.5], [-.5, .5], [.5, .5], [0, 0]].map(([a, b]) => heightAt(x + .5 + a, y + .5 + b)), sl = Math.max(...hs) - Math.min(...hs); if (sl > .25) continue;
+      const score = Math.hypot(x + .5 - mx, y + .5 - my) + sl * 6 + (trn === T.FARM ? .8 : 0);
+      if (score < bd) { bd = score; best = { i, x: x + .5, y: y + .5, h: Math.max(...hs) + .005, head: Math.atan2(o.camp.x - t.camp.x, o.camp.y - t.camp.y) }; }
+    }
+    world.marketAt.set(t.id, { v: key, site: best }); return best;
+  }
+  function allyMarket(D, B, t, o, k) {
+    // +z faces the ally, -z faces home
+    const era = Math.min(6, Math.max(t.era, o.era)), lit = (world.night || 0) > .3, ca = t.color, cb = o.color;
+    const glow = (x, y, z, f) => { if (lit && world.beaconFires) { const p = new THREE.Vector3(x, y, z).applyMatrix4(B); world.beaconFires.push([p.x, p.y, p.z, f, false, p.y - y]); } };
+    const man = (x, z, a, c, q, walk, carry) => { const sw = walk ? Math.sin(clock * 5 + q) * .45 : 0;
+      for (const s of [-1, 1]) part(D, 'box', B, x + s * .01, 0, z, .012, .04, .012, '#2a2a2a', s * sw, a, 0);
+      part(D, 'box', B, x, .038, z, .032, .045, .022, c, 0, a, 0); part(D, 'sphere', B, x, .095, z, .016, .016, .016, '#c9a07a');
+      if (carry) part(D, 'box', B, x, .105, z, .04, .03, .035, carry, 0, a, 0); };
+    const flag = (x, z, h, c) => { part(D, 'cyl', B, x, -.01, z, .006, h, .006, era <= 2 ? '#6a5038' : '#c8c8c8'); part(D, 'box', B, x + .045, h - .045, z, .09, .06, .004, c, 0, 0, Math.sin(clock * 4 + x * 9) * .2); };
+    const bale = (x, z, c, s = 1) => part(D, 'box', B, x, -.005, z, .05 * s, .04 * s, .06 * s, c);
+    // traders cross back and forth carrying goods, each side in its own colour
+    const cross = (n, mode) => { for (let q = 0; q < n; q++) { const f = (clock * .05 + q / n + k * .1) % 1, back = f > .5, u = back ? 1 - (f - .5) * 2 : f * 2, z = -.42 + u * .84, mine = q % 2 === 0;
+      const x = (mine ? -.07 : .07), c = mine ? ca : cb, a = (back === mine) ? Math.PI : 0, load = back === mine ? null : (mine ? '#c8a060' : '#8a6aa8');
+      if (mode === 'truck') { part(D, 'box', B, x, .025, z, .07, .05, .15, c); part(D, 'box', B, x, .04, z + (a ? -.07 : .07), .065, .05, .04, '#e8e8e8'); }
+      else if (mode === 'cart') { part(D, 'box', B, x, .04, z, .06, .04, .1, '#7a5a3a'); if (load) part(D, 'box', B, x, .07, z, .05, .03, .08, load); miniHorse(D, B, x, z + (a ? -.13 : .13), q); }
+      else man(x, z, a, c, q, true, load); } };
+    part(D, 'box', B, 0, -.3, 0, 1.0, .3, 1.0, era >= 5 ? '#9a9a90' : era >= 3 ? '#a09878' : '#9a8a62');
+    for (const [z, c] of [[-.44, ca], [.44, cb]]) flag(-.42, z, era >= 3 ? .45 : .35, c);
+    if (era === 1) {
+      // barter on mats: pots, furs, grain baskets, two traders sitting at each mat
+      for (const [x, z, c] of [[-.2, -.15, ca], [.2, -.15, ca], [-.2, .15, cb], [.2, .15, cb]]) {
+        part(D, 'box', B, x, -.005, z, .14, .006, .1, '#b89a6a'); part(D, 'cyl', B, x - .03, 0, z, .018, .035, .018, '#a8603a'); part(D, 'sphere', B, x + .03, .01, z, .025, .015, .025, '#c8a838');
+        man(x, z + (z < 0 ? -.08 : .08), z < 0 ? 0 : Math.PI, c, x * 9, false); }
+      const fl = .8 + Math.sin(clock * 9 + k) * .25; part(D, 'cone', B, .38, 0, 0, .025 * fl, .06 * fl, .025 * fl, '#ff8a3a'); glow(.38, .05, 0, .4);
+      cross(4); return;
+    }
+    if (era === 2) {
+      // a caravan market: low mud walls, awning stalls, a well in the middle, camels or mules resting
+      for (const [x, z, w, d] of [[0, -.46, .9, .04], [0, .46, .9, .04], [.46, 0, .04, .9]]) part(D, 'box', B, x, -.02, z, w, .1, d, '#b89a6a');
+      for (const [x, z, c] of [[.25, -.25, ca], [.25, -.05, ca], [.25, .15, cb], [.25, .33, cb]]) { part(D, 'box', B, x, .09, z, .14, .006, .14, c, 0, 0, -.2); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) part(D, 'cyl', B, x + a * .06, -.01, z + b * .06, .005, .1, .005, '#6a5038'); bale(x, z, '#c8a060', .8); }
+      part(D, 'cyl', B, -.1, -.01, 0, .05, .05, .05, '#9a8a6a'); part(D, 'box', B, -.1, .1, 0, .005, .1, .1, '#6a5038', 0, 0, 0);
+      miniHorse(D, B, -.3, -.2, k); miniHorse(D, B, -.32, .22, k + 1);
+      cross(4); glow(.25, .1, 0, .3); return;
+    }
+    if (era === 3) {
+      // a trading company post: a timber warehouse, bales and barrels in rows, a weighing beam, the company flag
+      part(D, 'box', B, .26, -.02, 0, .3, .24, .55, '#8a6a48'); part(D, 'prism', B, .26, .22, 0, .32, .1, .57, '#5a3a28');
+      for (let q = 0; q < 6; q++) bale(-.05 + (q % 2) * .07, -.3 + (q >> 1) * .07, q % 3 ? '#d8c8a0' : '#a88a5a');
+      for (let q = 0; q < 4; q++) part(D, 'cyl', B, -.05 + (q % 2) * .06, 0, .2 + (q >> 1) * .07, .024, .055, .024, '#7a5232');
+      part(D, 'cyl', B, -.22, -.01, 0, .008, .2, .008, '#5a4028'); part(D, 'box', B, -.22, .19, 0, .006, .006, .18, '#5a4028');
+      for (const s of [-1, 1]) { part(D, 'box', B, -.22, .13, s * .08, .002, .06, .002, '#3a3a3a'); part(D, 'cyl', B, -.22, .1, s * .08, .03, .006, .03, '#8a7a5a'); }
+      cross(4, 'cart'); return;
+    }
+    if (era === 4) {
+      // a covered exchange: iron and glass roof on columns, a railway siding with wagons, crates on the platform
+      for (let q = 0; q < 4; q++) for (const x of [-.05, .3]) part(D, 'cyl', B, x, -.01, -.3 + q * .2, .01, .24, .01, '#3a3e42');
+      part(D, 'prism', B, .125, .24, 0, .42, .1, .7, '#9ab8c8', 0, 0, 0);
+      part(D, 'box', B, .42, .002, 0, .08, .01, .98, '#6a5a4a'); for (const s of [-1, 1]) part(D, 'box', B, .42 + s * .025, .008, 0, .006, .006, .98, '#5a5a5e');
+      for (const z of [-.2, .05, .3]) { part(D, 'box', B, .42, .02, z, .07, .07, .2, z > 0 ? '#7a3a2a' : '#4a4a4a'); }
+      for (let q = 0; q < 5; q++) bale(.13 + (q % 2) * .06, -.2 + q * .1, '#9a7a4a');
+      cross(4, 'cart'); glow(.125, .2, 0, .4); return;
+    }
+    if (era === 5) {
+      // a customs depot: a long shed with loading doors, a barrier and booth, lorries in the two colours
+      part(D, 'box', B, .3, -.02, 0, .26, .2, .7, '#c8c4b8'); part(D, 'box', B, .3, .18, 0, .28, .02, .72, '#7a7a76');
+      for (let q = 0; q < 4; q++) part(D, 'box', B, .169, .02, -.26 + q * .17, .003, .12, .1, '#4a4e52');
+      part(D, 'box', B, -.25, -.01, 0, .08, .1, .08, '#e8e4d8'); part(D, 'box', B, -.14, .05, 0, .16, .01, .01, '#d82a2a', 0, 0, Math.sin(clock + k) > 0 ? 0 : -1.2);
+      for (let q = 0; q < 6; q++) bale(.05 + (q % 2) * .06, -.25 + (q >> 1) * .2, '#9a8a6a');
+      cross(2, 'truck'); glow(.3, .12, 0, .4); return;
+    }
+    // 2000s: a logistics hub with stacked containers in both colours, a gantry crane moving them, trucks coming and going
+    for (let q = 0; q < 8; q++) { const x = .14 + (q % 2) * .1, z = -.33 + (q >> 1) * .2; for (let l = 0; l < (q % 3 ? 2 : 3); l++) part(D, 'box', B, x, -.005 + l * .055, z, .08, .05, .17, [ca, cb, '#c8b048', '#5a7a9a'][(q + l) % 4]); }
+    for (const s of [-1, 1]) part(D, 'box', B, .19 + s * .14, -.01, 0, .02, .3, .02, '#e8c838'); part(D, 'box', B, .19, .28, 0, .32, .03, .03, '#e8c838');
+    const gx = .19 + Math.sin(clock * .5 + k) * .1; part(D, 'box', B, gx, .2, 0, .004, .08, .004, '#2a2a2a'); part(D, 'box', B, gx, .14, 0, .08, .05, .17, '#c87a3a');
+    part(D, 'box', B, -.3, -.01, -.2, .12, .16, .12, '#d8dce0'); for (let q = 0; q < 3; q++) part(D, 'box', B, -.239, .03 + q * .04, -.2, .002, .02, .09, lit ? '#ffe8a0' : '#4a6a8a');
+    cross(2, 'truck'); glow(.19, .3, 0, .45);
+  }
+  function updateMarkets() {
+    const D = world.dset;
+    for (const t of sim.tribes.values()) { const st = marketSite(t); if (st) allyMarket(D, base(wx(st.x), st.h, wz(st.y), st.head, 1.1), t, allyOf(t), t.id); }
+  }
   function updateLumber() {
     const D = world.dset;
     for (const t of sim.tribes.values()) {
@@ -7796,7 +7902,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       const B = base(wx(x), -.03 + Math.sin(clock * 2 + s.id) * .025, wz(y), s.heading, 1.1);
       if (s.merchant) merchant(world.dset, B, s.era, t.color, s.amt > 0 && s.mode === 'trade'); else ship(world.dset, B, s.era, t.color, STY(t.style), s.id);
     }
-    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
+    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateMarkets(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
     const D = world.dset;
     for (const e of sim.effects) {
       if (e.type !== 'torpedo' && e.type !== 'missile') continue;
@@ -8339,6 +8445,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     for (const c of coveSites()) for (const i of c.clr) world.siteClear.add(i);   // and pirate coves
     for (const t of sim.tribes.values()) { const c = airbaseSite(t); if (c) for (const i of c.tiles) world.siteClear.add(i); }   // and airbases
     for (const t of sim.tribes.values()) { const c = peaceSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) world.siteClear.add(c.i + d); }   // and peace summits
+    for (const t of sim.tribes.values()) { const c = marketSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) world.siteClear.add(c.i + d); }   // and allied markets
       // and the terraced hillsides   // and the hilltop beacon   // and a clearing for the logging camp
                       // and for observatories               // and for the shipyard
     for (const bw of borderWalls()) drawBorderWall(S, bw, lamps);
@@ -8628,6 +8735,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   window.addEventListener('focusPeace', e => { if (e.detail.make) { const ts = [...sim.tribes.values()].sort((a, b) => a.id - b.id); for (let n = 0; n + 1 < ts.length; n += 2) { const [a, b] = [ts[n], ts[n + 1]]; const w = { since: sim.tick - 120, deaths: 3 }; a.wars.set(b.id, w); b.wars.set(a.id, w); sim.makePeace(a, b, w); } }
     const ts = [...sim.tribes.values()].filter(t => peaceSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__peace = ts.length + (t ? ' ' + t.name + ' era ' + t.treaty.era : ''); if (!t) return;
     const c = peaceSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .32, a: c.head + 2.4 } })); });
+  window.addEventListener('focusMarket', e => { if (e.detail.make) { const ts = [...sim.tribes.values()].sort((a, b) => a.id - b.id); for (let n = 0; n + 1 < ts.length; n += 2) { ts[n].allies.add(ts[n + 1].id); ts[n + 1].allies.add(ts[n].id); } }
+    const ts = [...sim.tribes.values()].filter(t => marketSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__market = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return;
+    const c = marketSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .32, a: c.head + 1.9 } })); });
   window.addEventListener('focusBridge', e => { const rs = []; for (const r of world.tradeRoads || []) { if (r.br === undefined) r.br = bridgesOf(r); for (const br of r.br) rs.push([r, br]); } if (e.detail.era !== undefined) { const f = rs.filter(([r]) => r.era === e.detail.era); if (f.length) rs.splice(0, rs.length, ...f); } const [r, br] = rs[(e.detail.i || 0) % Math.max(1, rs.length)] || []; window.__bridge = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era + ' S ' + br.S.toFixed(2) + ' H ' + br.H.toFixed(2) : ''); if (!r) return; window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: br.x, y: br.y, h: br.yc + br.H * .5, d: e.detail.d || .33, a: br.head + 1.3 } })); });
   window.addEventListener('focusCrossing', e => { const rs = (world.tradeRoads || []).filter(r => (r.c = crossingOf(r))), r = rs[(e.detail.i || 0) % Math.max(1, rs.length)]; window.__cross = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era : ''); if (!r) return; if (e.detail.war) { const w = { since: sim.tick, deaths: 0 }; r.a.wars.set(r.b.id, w); r.b.wars.set(r.a.id, w); } window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: r.c.x, y: r.c.y, h: r.c.h + .2, d: e.detail.d || .33, a: r.c.head + 1.1 } })); });
   window.addEventListener('focusObs', e => { const ts = [...sim.tribes.values()].filter(t => t.members.size >= 8 && obsSite(t)), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__obs = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return; const st = obsSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: st.x, y: st.y + .3, h: st.h, d: e.detail.d || .35 } })); });
