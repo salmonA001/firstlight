@@ -282,6 +282,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Allied markets](docs/markets.png)
 
+- **Mountain monasteries:** nations with a faith build a monastery on hill ground below the mountains: a hermit's cave with a cairn and prayer flags, a walled monastery with a bell tower and terraced garden, a cloister with a domed chapel, a pilgrim hostel with a mule path and lanterns, and in the 1900s and 2000s a retreat with a cable car up from the valley. Monks walk the path between the gate and the valley.
+
+  ![Mountain monasteries](docs/monasteries.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
