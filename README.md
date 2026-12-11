@@ -286,6 +286,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Mountain monasteries](docs/monasteries.png)
 
+- **University campuses:** learned nations found a seat of learning just outside town: a cathedral school with a spired chapel and cloister, a college quadrangle with a gatehouse, a red-brick university with a clock tower, domed library and observatory, a 1900s campus of lecture halls with a sports field, and a 2000s science park of glass labs with a wind turbine. Students in gowns (later in everyday clothes) cross the lawns.
+
+  ![University campuses](docs/universities.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
