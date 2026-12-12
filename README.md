@@ -290,6 +290,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![University campuses](docs/universities.png)
 
+- **Polar research stations:** nations of the industrial age send expeditions onto frozen tundra nobody holds (two stations in the world at most): a timber hut with dog sleds and a flag on a cairn in the 1800s, red prefab huts with a radio mast, weather balloon and snowcat in the 1900s, and a modern station on stilts with radar domes, solar panels and a ski plane in the 2000s.
+
+  ![Polar research stations](docs/polar.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
