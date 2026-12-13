@@ -1645,7 +1645,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
           area(7, (i, tx, ty) => { let wet = false; for (const [dx, dy] of DIRS) { const nx = tx + dx, ny = ty + dy; if (this.inb(nx, ny) && this.terrain[this.idx(nx, ny)] === T.WATER) wet = true; } if (wet && this.terrain[i] !== T.WATER) { coast++; this.food[i] *= .2; if (this.terrain[i] === T.FARM) { this.terrain[i] = T.GRASS; this.dirty.add(i); } } });
           if (!coast) return this.emit('disaster', `Heavy rains fell ${where}, but there was no shore to flood.`, { tribe: nearT && nearT.id });
           for (const a of people(7)) { let wet = false; for (const [dx, dy] of DIRS) if (this.inb(a.x + dx, a.y + dy) && this.terrain[this.idx(a.x + dx, a.y + dy)] === T.WATER) wet = true; if (wet && this.r() < .5) { this.kill(a, 'disaster'); n++; } }
-          for (const t of ts) if (dist(t.camp, p) <= 8 && t.port !== null) { t.stock.food *= .5; t.stock.wood *= .6; t.huts = Math.max(1, Math.round(t.huts * .8)); }
+          for (const t of ts) if (dist(t.camp, p) <= 8 && t.port !== null) { t.floodYear = this.year(); t.stock.food *= .5; t.stock.wood *= .6; t.huts = Math.max(1, Math.round(t.huts * .8)); }
           this.effects.push({ type: 'quake', x, y, ttl: 20 });
           return this.emit('disaster', `A great flood swept the shore ${where}${n ? `, drowning ${n}` : ''}.`, { tribe: nearT && nearT.id });
         }
@@ -7034,6 +7034,118 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     const D = world.dset;
     for (const c of polarSites()) { const t = sim.tribes.get(c.tribe); if (t) polarStation(D, base(wx(c.x), c.h, wz(c.y), c.head, 1.1), t, c.i % 97); }
   }
+  // sea walls: port towns hold back the sea along the shore outside town. An earth dike faced with stones and a timber
+  // sluice in the Middle Ages, a dike with a drainage windmill and pile breakwaters in the 1600s-1700s, a stone sea wall
+  // with a lamp-lit promenade and groynes in the 1800s, a stepped concrete wall with tetrapods and a pumping station in
+  // the 1900s, and steel flood gates with a tide-gauge mast in the 2000s. A town flooded in the last ten years piles
+  // sandbags on the crest, and flood gates swing shut while a flood or a sea storm is near.
+  const FLOOD_YEARS = 10;
+  function floodFresh(t) { return t.floodYear != null && sim.year() - t.floodYear < FLOOD_YEARS; }
+  function seaWallSite(t) {
+    if (!world.ext || t.port == null || t.era < 2 || (t.members.size < 8 && !floodFresh(t))) return null;
+    world.seaWallAt = world.seaWallAt || new Map();
+    const ext = (world.ext.get(t.id) || 2) + (t.walls ? 1.2 : .4), key = sim.ownerVersion + ':' + Math.round(ext * 2) + ':' + (world.sites || []).length, c = world.seaWallAt.get(t.id);
+    if (c && c.v === key) return c.site;
+    const avoid = (world.sites || []).map(st => [st.x, st.y, (st.len || 2) / 2 + 1]);
+    for (const o of sim.tribes.values()) if (Math.hypot(o.camp.x - t.camp.x, o.camp.y - t.camp.y) < 24) {
+      for (const f of [mineSite(o), lumberSite(o), beaconSite(o), oilSite(o), yardSite(o), obsSite(o), saltSite(o), drillSite(o), ranchSite(o), fishSite(o), huntSite(o), plagueSite(o), fairSite(o), tombSite(o), jailSite(o), stageSite(o), gardenSite(o), arsenalSite(o), exploreSite(o), navalSite(o), peaceSite(o), marketSite(o), monkSite(o), uniSite(o), o.port != null && coastSite(o), ...victorySpots(o), ...windSites(o)]) if (f) avoid.push([f.x, f.y, 2.1]);
+      for (const f of [...terraceSites(o), ...orchardSites(o)]) avoid.push([f.x, f.y, 1.6]);
+      for (const s of [raceSite(o), airbaseSite(o)]) if (s) for (const i of s.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.6]);
+      if (o.port != null) avoid.push([o.port % W + .5, ((o.port / W) | 0) + .5, 1.8]);
+    }
+    for (const r of (sim.religions || new Map()).values()) { const h = holySite(r); if (h) for (const i of h.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.6]); }
+    for (const cv of coveSites()) avoid.push([cv.x, cv.y, 2.5]);
+    let best = null, bd = 1e9;
+    const R = Math.ceil(ext + 5.5);
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const x = t.camp.x + dx, y = t.camp.y + dy, d = Math.hypot(dx, dy); if (d < ext || d > ext + 5.5 || x < 2 || y < 2 || x >= W - 2 || y >= H - 2) continue;
+      const i = y * W + x, tr = sim.terrain[i]; if ((tr !== T.SAND && tr !== T.GRASS && tr !== T.HILLS) || (sim.owner[i] && sim.owner[i] !== t.id) || (sim.river && sim.river[i]) || (world.town && world.town[i]) || (world.rockAt && world.rockAt[i] >= 0)) continue;
+      let sea = null; for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if ([.8, 1.3].every(r => [-.6, 0, .6].every(p => isWater(x + .5 + ox * r + oy * p, y + .5 + oy * r + ox * p))) && isWater(x + .5 + ox * 1.9, y + .5 + oy * 1.9)) sea = [ox, oy];
+      if (!sea || [-W - 1, -W, -W + 1, -1, 1, W - 1, W, W + 1].some(o => sim.river && sim.river[i + o])) continue;
+      const [ox, oy] = sea; if ([-.6, 0, .6].some(p => isWater(x + .5 - ox * .5 + oy * p, y + .5 - oy * .5 + ox * p))) continue;
+      if (avoid.some(([ux, uy, ur]) => Math.hypot(x + .5 - ux, y + .5 - uy) < ur)) continue;
+      const hs = [[-.4, -.4], [.4, -.4], [-.4, .4], [.4, .4], [0, 0]].map(([a, b]) => heightAt(x + .5 + a, y + .5 + b)), sl = Math.max(...hs) - Math.min(...hs); if (sl > .35) continue;
+      const score = d + sl * 5 + (tr === T.SAND ? 0 : .4) + hash(x + 9, y + 4) * .4;
+      if (score < bd) { bd = score; best = { i, clr: [-1, 0, 1].flatMap(a => [-1, 0, 1].map(b => i + a * W + b)).filter(j => !(world.town && world.town[j])), x: x + .5 - ox * .1, y: y + .5 - oy * .1, h: Math.max(.02, Math.max(...hs) + .005), head: Math.atan2(ox, oy) }; }
+    }
+    world.seaWallAt.set(t.id, { v: key, site: best }); return best;
+  }
+  function seaWall(D, B, t, k, sy, shut) {
+    // sy: the sea surface in local units. The town lies at -z, the sea at +z; the wall runs along x at z ~ .3
+    const era = Math.min(6, t.era), col = t.color, lit = (world.night || 0) > .3, fresh = floodFresh(t), L = 2.3;
+    const glow = (x, y, z, f) => { if (lit && world.beaconFires) { const p = new THREE.Vector3(x, y, z).applyMatrix4(B); world.beaconFires.push([p.x, p.y, p.z, f, false, p.y - y]); } };
+    const man = (x, y, z, a, c, q, walk) => { const sw = walk ? Math.sin(clock * 5 + q) * .45 : 0;
+      for (const s of [-1, 1]) part(D, 'box', B, x + s * .011, y, z, .014, .042, .014, '#3a3630', s * sw, a, 0);
+      part(D, 'box', B, x, y + .04, z, .036, .046, .024, c, 0, a, 0); part(D, 'sphere', B, x, y + .098, z, .019, .019, .019, '#c9a07a'); };
+    // waves breaking on the foot of the wall
+    for (let q = 0; q < 6; q++) { const ph = (clock * .6 + q * .37 + k) % 1, x = -1 + q * .4 + Math.sin(q * 3 + k) * .08;
+      part(D, 'box', B, x, sy - .005 + Math.sin(ph * Math.PI) * .03, .56 + (1 - ph) * .25, .3 * (1 - ph * .5), .012, .04, '#f4f8fa'); }
+    // the crest height, the face material and the walkway
+    const crest = era <= 3 ? .16 : era === 4 ? .2 : .24, sea0 = sy - .06;
+    if (era <= 3) {
+      // an earth dike: a grassed bank, a stone-faced seaward slope, a path along the top
+      part(D, 'prism', B, 0, sea0, .18, L, crest - sea0, .85, '#6a8a4a');
+      for (let q = 0; q < 12; q++) part(D, 'box', B, -L / 2 + .1 + q * (L - .2) / 11, (sea0 + crest) / 2 - .02, .42, .17, .05, .2, q % 2 ? '#8a857a' : '#9a958a', -.62, 0, 0);
+      part(D, 'box', B, 0, crest - .02, .18, L, .025, .1, '#a8946a');
+      // a timber sluice gate let into the dike
+      for (const s of [-1, 1]) part(D, 'box', B, .55 + s * .09, sea0, .3, .03, crest - sea0 + .1, .03, '#5a4028');
+      part(D, 'box', B, .55, crest + .06, .3, .21, .03, .04, '#5a4028'); part(D, 'box', B, .55, sea0 + .04, .32, .15, crest - sea0 - .02 + Math.sin(clock * .3 + k) * .02, .02, '#7a5a38');
+      if (era === 3) {
+        // a drainage windmill behind the dike and pile breakwaters out in the surf
+        const M = B.clone().multiply(tmpM.makeTranslation(-.55, 0, -.38));
+        part(D, 'cyl', M, 0, -.02, 0, .2, .34, .2, '#8a7a62'); part(D, 'cone', M, 0, .32, 0, .2, .16, .2, '#5a4a3a');
+        for (let q = 0; q < 4; q++) { const a = clock * 1.3 + k + q * Math.PI / 2; part(D, 'box', M, Math.sin(a) * .13, .38 + Math.cos(a) * .13, .12, .04, .27, .006, '#e8e0cc', 0, 0, -a); }
+        part(D, 'box', B, -.55, -.01, -.15, .06, .01, .3, '#3a5a6a');   // the drain ditch to the sluice
+        for (const x of [-.8, .9]) for (let q = 0; q < 5; q++) part(D, 'cyl', B, x + (q % 2) * .03, sea0 - .05, .55 + q * .11, .018, .14 + (q % 3) * .02, .018, '#4a3a28');
+      }
+      man(-.1, crest - .02, .16, Math.PI / 2, era === 2 ? '#7a5a3a' : col, 1, true);
+    } else if (era === 4) {
+      // a dressed stone sea wall with a curved apron, a promenade with railings and gas lamps, steps to the beach, groynes
+      part(D, 'box', B, 0, sea0, .32, L, crest - sea0, .16, '#9a9488'); part(D, 'box', B, 0, sea0, .43, L, (crest - sea0) * .45, .1, '#8a857a', -.25, 0, 0);
+      part(D, 'box', B, 0, crest - .03, .1, L, .03, .3, '#a89c86');
+      for (let q = 0; q <= 11; q++) part(D, 'cyl', B, -L / 2 + .02 + q * (L - .04) / 11, crest, .38, .006, .06, .006, '#2a2a2a');
+      part(D, 'box', B, 0, crest + .055, .38, L, .008, .008, '#2a2a2a');
+      for (const x of [-.8, 0, .8]) { part(D, 'cyl', B, x, crest, .33, .008, .17, .008, '#2a3a2a'); part(D, 'box', B, x, crest + .17, .33, .03, .035, .03, lit ? '#ffe0a0' : '#c8d0c0'); glow(x, crest + .19, .33, .3); }
+      for (let q = 0; q < 5; q++) part(D, 'box', B, .4, sea0 + (crest - sea0) * (1 - q / 5) - .02, .45 + q * .05, .16, .03, .06, '#a8a294');
+      for (const x of [-.6, .95]) { part(D, 'box', B, x, sea0 - .03, .85, .04, .08, .7, '#5a4028'); for (let q = 0; q < 5; q++) part(D, 'cyl', B, x, sea0 - .04, .55 + q * .14, .012, .13, .012, '#3a2a1a'); }
+      // strollers on the promenade
+      for (let q = 0; q < 2; q++) { const f = (clock * .04 + q * .5 + k * .1) % 1, x = -1 + f * 2; man(x, crest - .01, .15 + q * .1, q ? -Math.PI / 2 : Math.PI / 2, q ? '#3a3a4a' : '#6a3a4a', q, true); }
+    } else {
+      // a stepped concrete wall with a wave-return lip, tetrapods heaped at the foot, a walkway behind
+      for (let s = 0; s < 3; s++) part(D, 'box', B, 0, sea0, .3 + s * .07, L, (crest - sea0) * (1 - s * .3), .08, '#b8b6b0');
+      part(D, 'box', B, 0, crest, .29, L, .03, .06, '#a8a6a0', -.4, 0, 0);
+      part(D, 'box', B, 0, crest - .03, .05, L, .03, .4, era >= 6 ? '#9a9a96' : '#8a8a86');
+      for (let q = 0; q < 14; q++) { const x = -L / 2 + .1 + q * (L - .2) / 13 + (hash(q, k) - .5) * .05, z = .58 + (q % 3) * .06, M = B.clone().multiply(tmpM.makeTranslation(x, sea0 + .01 + (q % 2) * .03, z)).multiply(new THREE.Matrix4().makeRotationY(q * 1.7).multiply(new THREE.Matrix4().makeRotationX(q * .9)));
+        for (const [a, b] of [[0, 0], [1.9, 0], [1.9, 2.1], [1.9, 4.2]]) part(D, 'cyl', M, 0, 0, 0, .03, .07, .03, '#c4c2bc', a, b, 0); }
+      // a pumping station: a block with pipes over the wall into the sea
+      part(D, 'box', B, -.65, -.02, -.35, .34, .22, .24, era >= 6 ? '#d8dcde' : '#8a7a6a'); part(D, 'box', B, -.65, .2, -.35, .36, .02, .26, '#5a5a5a');
+      for (const x of [-.72, -.58]) { part(D, 'cyl', B, x, crest + .02, -.12, .025, .5, .025, '#3a5a7a', Math.PI / 2, 0, 0); part(D, 'cyl', B, x, crest + .03, .38, .025, .12, .025, '#3a5a7a', 2.6, 0, 0); }
+      if (era >= 6) {
+        // steel flood gates in a gap of the wall, a tide-gauge mast with a solar panel and a blinking light
+        for (const s of [-1, 1]) part(D, 'box', B, .55 + s * .2, sea0, .32, .06, crest - sea0 + .12, .2, '#7a7a78');
+        const g = shut ? 1 : 0, open = (1 - g) * 1.3;
+        for (const s of [-1, 1]) { const M = B.clone().multiply(tmpM.makeTranslation(.55 + s * .17, 0, .32)).multiply(new THREE.Matrix4().makeRotationY(-s * open));
+          part(D, 'box', M, -s * .085, sea0 + .02, 0, .17, crest - sea0, .03, '#e8c832'); part(D, 'box', M, -s * .085, (sea0 + crest) / 2, .02, .17, .02, .01, '#2a2a2a'); }
+        part(D, 'box', B, .55, crest + .1, .32, .46, .04, .06, '#5a5a58');
+        part(D, 'cyl', B, -.15, crest, .45, .012, .42, .012, '#e8e8e8'); part(D, 'box', B, -.15, crest + .36, .42, .1, .004, .07, '#2a3a5a', -.6, 0, 0);
+        part(D, 'sphere', B, -.15, crest + .42, .45, .025, .025, .025, (clock * 1.5 + k) % 1 < .5 ? '#ff4a2a' : '#6a2a2a'); glow(-.15, crest + .44, .45, (clock * 1.5 + k) % 1 < .5 ? .3 : 0);
+        for (const x of [-.9, .1, 1]) { part(D, 'cyl', B, x, crest, .1, .006, .16, .006, '#4a4a4a'); part(D, 'box', B, x, crest + .16, .12, .06, .01, .03, lit ? '#f0f4ff' : '#d8dce0'); glow(x, crest + .15, .12, .25); }
+      } else for (const x of [-.8, .2, .9]) { part(D, 'cyl', B, x, crest, .1, .007, .17, .007, '#4a4a4a'); part(D, 'box', B, x + .04, crest + .17, .1, .08, .015, .025, lit ? '#ffd890' : '#8a8a86'); glow(x + .06, crest + .16, .1, .25); }
+      man(.2, crest - .01, .05, Math.PI, era >= 6 ? '#e8743a' : '#3a4a6a', 2, false);
+    }
+    if (fresh) {
+      // after a flood: sandbags along the crest and townsfolk carrying more
+      for (let q = 0; q < 16; q++) part(D, 'box', B, -L / 2 + .1 + q * (L - .2) / 15, crest - .005 + (q % 2) * .025, .26, .13, .03, .07, '#b8a47a');
+      for (let q = 0; q < 3; q++) { const f = (clock * .06 + q / 3 + k * .1) % 1, back = f > .5, u = back ? 1 - (f - .5) * 2 : f * 2, x = -.8 + q * .55;
+        man(x, 0, -.5 + u * .4, back ? Math.PI : 0, q % 2 ? '#7a5a3a' : '#4a5a6a', q, true); if (!back) part(D, 'box', B, x, .11, -.5 + u * .4, .06, .03, .04, '#b8a47a'); }
+    }
+  }
+  function updateSeaWalls() {
+    const D = world.dset, storms = (sim.effects || []).filter(e => e.type === 'storm');
+    for (const t of sim.tribes.values()) { const st = seaWallSite(t); if (!st) continue;
+      const shut = (t.floodYear != null && sim.year() - t.floodYear < 1) || storms.some(e => Math.hypot(e.x - st.x, e.y - st.y) < 10);
+      seaWall(D, base(wx(st.x), st.h, wz(st.y), st.head, 1), t, t.id, -.03 - st.h, shut); }
+  }
   function updateLumber() {
     const D = world.dset;
     for (const t of sim.tribes.values()) {
@@ -8158,7 +8270,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       const B = base(wx(x), -.03 + Math.sin(clock * 2 + s.id) * .025, wz(y), s.heading, 1.1);
       if (s.merchant) merchant(world.dset, B, s.era, t.color, s.amt > 0 && s.mode === 'trade'); else ship(world.dset, B, s.era, t.color, STY(t.style), s.id);
     }
-    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateMarkets(); updateMonasteries(); updateUniversities(); updatePolar(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
+    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateMarkets(); updateMonasteries(); updateUniversities(); updatePolar(); updateSeaWalls(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
     const D = world.dset;
     for (const e of sim.effects) {
       if (e.type !== 'torpedo' && e.type !== 'missile') continue;
@@ -8705,6 +8817,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     for (const t of sim.tribes.values()) { const c = monkSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) world.siteClear.add(c.i + d); }   // and mountain monasteries
     for (const t of sim.tribes.values()) { const c = uniSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) world.siteClear.add(c.i + d); }   // and universities
     for (const c of polarSites()) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) world.siteClear.add(c.i + d);   // and polar stations
+    for (const t of sim.tribes.values()) { const c = seaWallSite(t); if (c) for (const i of c.clr) world.siteClear.add(i); }   // and sea walls
       // and the terraced hillsides   // and the hilltop beacon   // and a clearing for the logging camp
                       // and for observatories               // and for the shipyard
     for (const bw of borderWalls()) drawBorderWall(S, bw, lamps);
@@ -9004,6 +9117,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     const c = uniSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .32, a: c.head + 2.6 } })); });
   window.addEventListener('focusPolar', e => { const cs = polarSites(), c = cs[(e.detail.i || 0) % Math.max(1, cs.length)]; window.__polar = cs.length + (c ? ' era ' + sim.tribes.get(c.tribe).era : ''); if (!c) return;
     window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .3, a: c.head + 2.6 } })); });
+  window.addEventListener('focusSeaWall', e => { if (e.detail.flood) for (const t of sim.tribes.values()) t.floodYear = sim.year() - .5;
+    const ts = [...sim.tribes.values()].filter(t => seaWallSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__seawall = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return;
+    const c = seaWallSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .3, a: c.head + 2.5 } })); });
   window.addEventListener('focusBridge', e => { const rs = []; for (const r of world.tradeRoads || []) { if (r.br === undefined) r.br = bridgesOf(r); for (const br of r.br) rs.push([r, br]); } if (e.detail.era !== undefined) { const f = rs.filter(([r]) => r.era === e.detail.era); if (f.length) rs.splice(0, rs.length, ...f); } const [r, br] = rs[(e.detail.i || 0) % Math.max(1, rs.length)] || []; window.__bridge = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era + ' S ' + br.S.toFixed(2) + ' H ' + br.H.toFixed(2) : ''); if (!r) return; window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: br.x, y: br.y, h: br.yc + br.H * .5, d: e.detail.d || .33, a: br.head + 1.3 } })); });
   window.addEventListener('focusCrossing', e => { const rs = (world.tradeRoads || []).filter(r => (r.c = crossingOf(r))), r = rs[(e.detail.i || 0) % Math.max(1, rs.length)]; window.__cross = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era : ''); if (!r) return; if (e.detail.war) { const w = { since: sim.tick, deaths: 0 }; r.a.wars.set(r.b.id, w); r.b.wars.set(r.a.id, w); } window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: r.c.x, y: r.c.y, h: r.c.h + .2, d: e.detail.d || .33, a: r.c.head + 1.1 } })); });
   window.addEventListener('focusObs', e => { const ts = [...sim.tribes.values()].filter(t => t.members.size >= 8 && obsSite(t)), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__obs = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return; const st = obsSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: st.x, y: st.y + .3, h: st.h, d: e.detail.d || .35 } })); });

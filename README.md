@@ -294,6 +294,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Polar research stations](docs/polar.png)
 
+- **Sea walls:** port towns hold back the sea along the shore outside town: an earth dike faced with stones and a timber sluice in the Middle Ages, a drainage windmill and pile breakwaters behind it in the 1600s and 1700s, a stone sea wall with a lamp-lit promenade, steps and groynes in the 1800s, a stepped concrete wall with tetrapods and a pumping station in the 1900s, and yellow steel flood gates with a tide-gauge mast in the 2000s. After a flood the town piles sandbags along the crest for ten years, and the flood gates swing shut while a flood or a sea storm is near.
+
+  ![Sea walls](docs/seawalls.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
