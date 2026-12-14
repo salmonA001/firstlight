@@ -1174,6 +1174,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       const t = a.tribe ? this.tribes.get(a.tribe) : null;
       if (!t) return;
       t.members.delete(a.id); t.deaths++;
+      if (cause === 'battle') { t.fallen = (t.fallen || 0) + 1; t.lastWarDead = this.year(); }
       if (!t.grave) t.grave = this.nearPassable(t.camp.x - 3, t.camp.y + 3, 3);
       if (a.age > 2 * YEAR) {
         const sp = a.spouse && this.byId.get(a.spouse);
@@ -7146,6 +7147,94 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       const shut = (t.floodYear != null && sim.year() - t.floodYear < 1) || storms.some(e => Math.hypot(e.x - st.x, e.y - st.y) < 10);
       seaWall(D, base(wx(st.x), st.h, wz(st.y), st.head, 1), t, t.id, -.03 - st.h, shut); }
   }
+  // war cemeteries: a nation that has lost soldiers in battle buries them in rows outside town, and the field grows with
+  // the dead (t.fallen). Earth mounds with a spear on each and a standing stone early, wooden crosses inside a dry-stone
+  // wall in the Middle Ages, headstones round a stone obelisk in the 1600s-1700s, white headstones behind iron railings with
+  // a bronze soldier in the 1800s, a lawn of white markers with a great cross and a flag in the 1900s, and a black granite
+  // wall of names with an eternal flame in the 2000s. Mourners gather while the losses are fresh.
+  const GRAVE_FRESH = 3;
+  function graveSite(t) {
+    if (!world.ext || t.era < 1 || (t.fallen || 0) < 5) return null;
+    world.graveAt = world.graveAt || new Map();
+    const ext = (world.ext.get(t.id) || 2) + (t.walls ? 1.6 : .8), key = sim.ownerVersion + ':' + Math.round(ext * 2) + ':' + (world.sites || []).length, c = world.graveAt.get(t.id);
+    if (c && c.v === key) return c.site;
+    const avoid = (world.sites || []).map(st => [st.x, st.y, (st.len || 2) / 2 + 1]);
+    for (const o of sim.tribes.values()) if (Math.hypot(o.camp.x - t.camp.x, o.camp.y - t.camp.y) < 24) {
+      for (const f of [mineSite(o), lumberSite(o), beaconSite(o), oilSite(o), obsSite(o), yardSite(o), saltSite(o), fishSite(o), plagueSite(o), drillSite(o), ranchSite(o), huntSite(o), fairSite(o), tombSite(o), jailSite(o), stageSite(o), gardenSite(o), arsenalSite(o), exploreSite(o), navalSite(o), peaceSite(o), marketSite(o), monkSite(o), uniSite(o), seaWallSite(o), o.port != null && coastSite(o), ...victorySpots(o), ...windSites(o)]) if (f) avoid.push([f.x, f.y, 1.9]);
+      for (const f of [...terraceSites(o), ...orchardSites(o)]) avoid.push([f.x, f.y, 1.4]);
+      for (const s of [raceSite(o), airbaseSite(o)]) if (s) for (const i of s.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.4]);
+      if (o.port != null) avoid.push([o.port % W + .5, ((o.port / W) | 0) + .5, 1.8]);
+      if (o.grave) avoid.push([o.grave.x + .5, o.grave.y + .5, 1.5]);
+      const og = o !== t && world.graveAt.get(o.id); if (og && og.site) avoid.push([og.site.x, og.site.y, 2.2]);
+    }
+    for (const r of (sim.religions || new Map()).values()) { const h = holySite(r); if (h) for (const i of h.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.5]); }
+    let best = null, bd = 1e9;
+    for (let dy = -9; dy <= 9; dy++) for (let dx = -9; dx <= 9; dx++) {
+      const x = t.camp.x + dx, y = t.camp.y + dy, d = Math.hypot(dx, dy); if (d < ext + .5 || d > ext + 6 || x < 2 || y < 2 || x >= W - 2 || y >= H - 2) continue;
+      const i = y * W + x, trn = sim.terrain[i]; if ((trn !== T.GRASS && trn !== T.SAND && trn !== T.HILLS) || (sim.owner[i] && sim.owner[i] !== t.id) || (sim.river && sim.river[i]) || (world.town && world.town[i]) || (world.rockAt && world.rockAt[i] >= 0)) continue;
+      let ok = true; for (let a = -1; a <= 1 && ok; a++) for (let b = -1; b <= 1; b++) { const px = x + .5 + b * .55, py = y + .5 + a * .55; if (isWater(px, py) || (world.town && world.town[Math.floor(py) * W + Math.floor(px)])) { ok = false; break; } }
+      if (!ok || avoid.some(([ux, uy, ur]) => Math.hypot(x + .5 - ux, y + .5 - uy) < ur)) continue;
+      const hs = [[-.45, -.45], [.45, -.45], [-.45, .45], [.45, .45], [0, 0]].map(([a, b]) => heightAt(x + .5 + a, y + .5 + b)), sl = Math.max(...hs) - Math.min(...hs); if (sl > .2) continue;
+      const score = Math.abs(d - ext - 2) + sl * 6 + (trn === T.HILLS ? -.3 : 0) + hash(x + 13, y + 7) * .5;
+      if (score < bd) { bd = score; best = { i, x: x + .5, y: y + .5, h: Math.max(...hs) + .005, head: Math.atan2(-dx, -dy) }; }
+    }
+    world.graveAt.set(t.id, { v: key, site: best }); return best;
+  }
+  function warCemetery(D, B, t, k) {
+    // +z faces the town: the gate and the memorial stand there, the rows of graves run back towards -z
+    const era = Math.min(6, t.era), col = t.color, lit = (world.night || 0) > .3, fresh = t.lastWarDead != null && sim.year() - t.lastWarDead <= GRAVE_FRESH;
+    const n = Math.min(56, Math.ceil((t.fallen || 0) / 2)), sty = STY(t.style);
+    const glow = (x, y, z, f) => { if (lit && world.beaconFires) { const p = new THREE.Vector3(x, y, z).applyMatrix4(B); world.beaconFires.push([p.x, p.y, p.z, f, false, p.y - y]); } };
+    const man = (x, z, a, c, q) => { const bow = Math.sin(clock * .7 + q) * .08 + .12;
+      for (const s of [-1, 1]) part(D, 'box', B, x + s * .011, 0, z, .014, .042, .014, '#2a2a2a', 0, a, 0);
+      part(D, 'box', B, x, .04, z, .036, .048, .024, c, bow, a, 0); part(D, 'sphere', B, x + Math.sin(a) * .01, .098, z + Math.cos(a) * .01, .019, .019, .019, '#c9a07a'); };
+    const lawn = era >= 4 ? '#5f8a46' : era >= 2 ? '#6f8a50' : '#7a7a52';
+    part(D, 'box', B, 0, -.3, 0, 1.02, .3, 1.02, lawn);
+    // the boundary: a ring of stones, a dry-stone wall, a stone wall with a gate, iron railings, clipped hedges
+    const edge = (fn) => { for (let q = 0; q < 4; q++) { const a = q * Math.PI / 2; for (let s = -4; s <= 4; s++) { if (q === 0 && Math.abs(s) <= 1) continue; const u = s * .11; fn(Math.sin(a) * .47 + Math.cos(a) * u, Math.cos(a) * .47 - Math.sin(a) * u, a); } } };
+    if (era === 1) edge((x, z) => part(D, 'sphere', B, x, -.02, z, .05, .04, .05, '#8a857a'));
+    else if (era <= 3) edge((x, z, a) => part(D, 'box', B, x, -.01, z, .12, era === 2 ? .06 : .08, .05, era === 2 ? '#8a8478' : '#9a948a', 0, a, 0));
+    else if (era === 4) edge((x, z, a) => { part(D, 'box', B, x, .07, z, .11, .006, .006, '#1e1e22', 0, a, 0); for (const o of [-.04, 0, .04]) part(D, 'cyl', B, x + Math.cos(a) * o, -.01, z - Math.sin(a) * o, .004, .1, .004, '#1e1e22'); });
+    else edge((x, z, a) => part(D, 'box', B, x, -.01, z, .12, .07, .06, '#3f6a34', 0, a, 0));
+    // gate posts on the town side
+    if (era >= 2) for (const s of [-1, 1]) { part(D, 'box', B, s * .15, -.01, .47, .05, era >= 4 ? .16 : .12, .05, era === 4 ? '#5a5a5e' : '#a8a294'); if (era >= 3) part(D, 'sphere', B, s * .15, era >= 4 ? .15 : .11, .47, .04, .04, .04, '#a8a294'); }
+    // the graves
+    const cross = sty !== 'eastern' && sty !== 'desert' && sty !== 'indic';
+    for (let g = 0; g < n; g++) {
+      const r = Math.floor(g / 8), c = g % 8, x = -.35 + c * .1, z = .2 - r * .09;
+      if (era === 1) { part(D, 'sphere', B, x, -.02, z, .06, .035, .08, '#7a6a4a'); part(D, 'cyl', B, x + .01, 0, z - .02, .004, .11, .004, '#6a5038', .15, 0, .1); }
+      else if (era === 2) { part(D, 'box', B, x, -.01, z, .01, .08, .01, '#6a5038'); if (cross) part(D, 'box', B, x, .05, z, .045, .01, .01, '#6a5038'); else part(D, 'box', B, x, .07, z, .03, .015, .015, '#6a5038'); }
+      else if (era === 3) { part(D, 'box', B, x, -.01, z, .045, .06, .014, '#b4b0a6', -.06 * (hash(g, k) - .5), 0, .1 * (hash(k, g) - .5)); part(D, 'cyl', B, x, .04, z, .0225, .014, .0225, '#b4b0a6', Math.PI / 2, 0, 0); }
+      else if (era === 5 && cross) { part(D, 'box', B, x, -.01, z, .012, .075, .012, '#f2f2ee'); part(D, 'box', B, x, .045, z, .045, .012, .012, '#f2f2ee'); }
+      else { part(D, 'box', B, x, -.01, z, .04, .06, .012, '#ecebe6'); part(D, 'cyl', B, x, .045, z, .02, .012, .02, '#ecebe6', Math.PI / 2, 0, 0); }
+      if (era >= 4 && fresh && g % 5 === 0) part(D, 'sphere', B, x, -.01, z + .02, .02, .015, .015, '#c83a3a');   // flowers on the newer graves
+    }
+    // the memorial
+    if (era === 1) { part(D, 'box', B, 0, -.02, .35, .07, .22, .05, '#7a7468', .05, 0, .06); }
+    else if (era === 2) { part(D, 'box', B, 0, -.01, .35, .12, .1, .08, '#8a8478'); part(D, 'box', B, 0, .08, .35, .015, .14, .015, '#5a4028'); part(D, 'box', B, 0, .17, .35, .07, .015, .015, '#5a4028'); }
+    else if (era === 3) { part(D, 'box', B, 0, -.01, .33, .13, .05, .13, '#a8a294'); part(D, 'pyr', B, 0, .04, .33, .06, .3, .06, '#b8b2a4'); }
+    else if (era === 4) { part(D, 'box', B, 0, -.01, .33, .1, .12, .1, '#a8a294'); part(D, 'box', B, 0, .11, .33, .03, .07, .02, '#5a6a4a'); part(D, 'sphere', B, 0, .175, .33, .02, .02, .02, '#5a6a4a'); part(D, 'cyl', B, .025, .11, .33, .003, .11, .003, '#4a5a3a'); }
+    else if (era === 5) {
+      // a great cross of sacrifice on a stepped base, a flag at half mast
+      part(D, 'box', B, 0, -.01, .33, .16, .03, .16, '#d8d4cc'); part(D, 'box', B, 0, .02, .33, .1, .03, .1, '#d8d4cc');
+      part(D, 'box', B, 0, .05, .33, .025, .34, .025, '#ecebe6'); part(D, 'box', B, 0, .3, .33, .14, .025, .025, '#ecebe6'); part(D, 'box', B, 0, .2, .345, .008, .14, .006, '#4a4a4a');
+      part(D, 'cyl', B, .35, -.01, .38, .005, .42, .005, '#c8c8c8'); part(D, 'box', B, .395, .28, .38, .09, .055, .004, col, 0, 0, Math.sin(clock * 3 + k) * .2);
+    } else {
+      // a black granite wall of names with an eternal flame in front
+      part(D, 'box', B, 0, -.01, .36, .6, .16, .04, '#1e1e22'); for (let l = 0; l < 5; l++) part(D, 'box', B, 0, .02 + l * .026, .381, .5, .006, .002, '#8a8a90');
+      part(D, 'cyl', B, 0, -.01, .26, .04, .03, .04, '#4a4a4e'); const fl = .8 + Math.sin(clock * 11 + k) * .2; part(D, 'cone', B, 0, .02, .26, .025 * fl, .07 * fl, .025 * fl, '#ffa040'); glow(0, .06, .26, .3);
+      for (const s of [-1, 1]) part(D, 'cone', B, s * .4, -.01, .38, .06, .3, .06, '#2f4a2a');
+    }
+    // the mourners: a family at the graves while losses are fresh, otherwise a lone visitor; an honour guard in wartime from the 1800s
+    const dark = '#2a2a30';
+    if (fresh) { man(-.2, .08, Math.PI, dark, 1); man(-.13, .1, Math.PI, '#3a3040', 2); man(.15, -.05, Math.PI * .9, dark, 3); }
+    else man(.1, .1, Math.PI, '#4a4a5a', 1);
+    if (era >= 4 && t.wars.size > 0) for (const s of [-1, 1]) { part(D, 'box', B, s * .22, -.01, .5, .03, .09, .02, col); part(D, 'sphere', B, s * .22, .09, .5, .018, .018, .018, '#c9a07a'); part(D, 'cyl', B, s * .22 + .02, 0, .5, .003, .13, .003, '#3a3a3a'); }
+  }
+  function updateGraves() {
+    const D = world.dset;
+    for (const t of sim.tribes.values()) { const st = graveSite(t); if (st) warCemetery(D, base(wx(st.x), st.h, wz(st.y), st.head, 1.1), t, t.id); }
+  }
   function updateLumber() {
     const D = world.dset;
     for (const t of sim.tribes.values()) {
@@ -8270,7 +8359,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       const B = base(wx(x), -.03 + Math.sin(clock * 2 + s.id) * .025, wz(y), s.heading, 1.1);
       if (s.merchant) merchant(world.dset, B, s.era, t.color, s.amt > 0 && s.mode === 'trade'); else ship(world.dset, B, s.era, t.color, STY(t.style), s.id);
     }
-    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateMarkets(); updateMonasteries(); updateUniversities(); updatePolar(); updateSeaWalls(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
+    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateMarkets(); updateMonasteries(); updateUniversities(); updatePolar(); updateSeaWalls(); updateGraves(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
     const D = world.dset;
     for (const e of sim.effects) {
       if (e.type !== 'torpedo' && e.type !== 'missile') continue;
@@ -8818,6 +8907,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     for (const t of sim.tribes.values()) { const c = uniSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) world.siteClear.add(c.i + d); }   // and universities
     for (const c of polarSites()) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) world.siteClear.add(c.i + d);   // and polar stations
     for (const t of sim.tribes.values()) { const c = seaWallSite(t); if (c) for (const i of c.clr) world.siteClear.add(i); }   // and sea walls
+    for (const t of sim.tribes.values()) { const c = graveSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) if (!(world.town && world.town[c.i + d])) world.siteClear.add(c.i + d); }   // and war cemeteries
       // and the terraced hillsides   // and the hilltop beacon   // and a clearing for the logging camp
                       // and for observatories               // and for the shipyard
     for (const bw of borderWalls()) drawBorderWall(S, bw, lamps);
@@ -9120,6 +9210,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   window.addEventListener('focusSeaWall', e => { if (e.detail.flood) for (const t of sim.tribes.values()) t.floodYear = sim.year() - .5;
     const ts = [...sim.tribes.values()].filter(t => seaWallSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__seawall = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return;
     const c = seaWallSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .3, a: c.head + 2.5 } })); });
+  window.addEventListener('focusGrave', e => { if (e.detail.make) for (const t of sim.tribes.values()) { t.fallen = Math.max(t.fallen || 0, e.detail.make); if (e.detail.fresh) t.lastWarDead = sim.year(); }
+    const ts = [...sim.tribes.values()].filter(t => graveSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__grave = ts.length + (t ? ' ' + t.name + ' era ' + t.era + ' fallen ' + t.fallen : ''); if (!t) return;
+    const c = graveSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .3, a: c.head + 2.6 } })); });
   window.addEventListener('focusBridge', e => { const rs = []; for (const r of world.tradeRoads || []) { if (r.br === undefined) r.br = bridgesOf(r); for (const br of r.br) rs.push([r, br]); } if (e.detail.era !== undefined) { const f = rs.filter(([r]) => r.era === e.detail.era); if (f.length) rs.splice(0, rs.length, ...f); } const [r, br] = rs[(e.detail.i || 0) % Math.max(1, rs.length)] || []; window.__bridge = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era + ' S ' + br.S.toFixed(2) + ' H ' + br.H.toFixed(2) : ''); if (!r) return; window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: br.x, y: br.y, h: br.yc + br.H * .5, d: e.detail.d || .33, a: br.head + 1.3 } })); });
   window.addEventListener('focusCrossing', e => { const rs = (world.tradeRoads || []).filter(r => (r.c = crossingOf(r))), r = rs[(e.detail.i || 0) % Math.max(1, rs.length)]; window.__cross = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era : ''); if (!r) return; if (e.detail.war) { const w = { since: sim.tick, deaths: 0 }; r.a.wars.set(r.b.id, w); r.b.wars.set(r.a.id, w); } window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: r.c.x, y: r.c.y, h: r.c.h + .2, d: e.detail.d || .33, a: r.c.head + 1.1 } })); });
   window.addEventListener('focusObs', e => { const ts = [...sim.tribes.values()].filter(t => t.members.size >= 8 && obsSite(t)), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__obs = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return; const st = obsSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: st.x, y: st.y + .3, h: st.h, d: e.detail.d || .35 } })); });
