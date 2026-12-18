@@ -302,6 +302,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![War cemeteries](docs/warcemeteries.png)
 
+- **Bandit hideouts:** in wild woods that no nation holds, outlaws hide out between raids (three in the world at most, styled after the nearest nation's era): a smoky cave lair with stolen goats at first, lean-tos and a looted merchant cart with hooded archers in the Middle Ages, masked highwaymen with tethered horses at a ruined tower in the 1600s and 1700s, a gang's log shack with a corral and a blown-open strongbox in the 1800s, a bootleggers' still with crates and an old truck in the 1900s, and a smugglers' camp under camouflage netting with dirt bikes in the 2000s. A lookout paces the edge of the camp.
+
+  ![Bandit hideouts](docs/bandits.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)

@@ -7235,6 +7235,130 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     const D = world.dset;
     for (const t of sim.tribes.values()) { const st = graveSite(t); if (st) warCemetery(D, base(wx(st.x), st.h, wz(st.y), st.head, 1.1), t, t.id); }
   }
+  // bandit hideouts: in wild woods that no nation holds, outlaws hide out between raids. A smoky cave lair with a fire and
+  // stolen goats early, lean-tos and a looted cart with archers in the Middle Ages, masked highwaymen with tethered horses
+  // round a ruined tower in the 1600s-1700s, a gang's log shack with a corral and a robbed strongbox in the 1800s, a
+  // bootleggers' still with crates and an old truck in the 1900s, and a smugglers' camp under camouflage netting with dirt
+  // bikes in the 2000s. The style follows the era of the nearest nation; a lookout paces the edge. Three at most.
+  function banditSites() {
+    if (!world.ext) return [];
+    const key = sim.ownerVersion + ':' + sim.tribes.size + ':' + [...sim.tribes.values()].map(t => t.era).join('') + ':' + (world.sites || []).length;
+    if (world.banditAt && world.banditAt.v === key) return world.banditAt.sites;
+    if (!world.banditCand) {
+      world.banditCand = [];
+      for (let y = 3; y < H - 3; y++) for (let x = 3; x < W - 3; x++) {
+        const i = y * W + x, tr = sim.terrain[i]; if ((tr !== T.GRASS && tr !== T.HILLS) || (sim.river && sim.river[i])) continue;
+        let wood = 0, fx = 0, fy = 0; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) if (sim.terrain[i + a + b * W] === T.FOREST) { wood++; fx += a; fy += b; }
+        if (wood < 4) continue;
+        let wet = false; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (isWater(x + .5 + a * .7, y + .5 + b * .7)) wet = true; if (wet) continue;
+        const hs = [[-.4, -.4], [.4, -.4], [-.4, .4], [.4, .4], [0, 0]].map(([a, b]) => heightAt(x + .5 + a, y + .5 + b)), sl = Math.max(...hs) - Math.min(...hs); if (sl > .3) continue;
+        world.banditCand.push({ i, x: x + .5, y: y + .5, h: Math.min(...hs) + sl * .5, head: Math.atan2(-fx || .01, -fy), r: hash(x + 31, y + 17) });
+      }
+      world.banditCand.sort((a, b) => a.r - b.r);
+    }
+    const camps = [...sim.tribes.values()], avoid = (world.sites || []).map(st => [st.x, st.y, (st.len || 2) / 2 + 1.5]);
+    for (const r of sim.ruins || []) avoid.push([r.x + .5, r.y + .5, 2.5]);
+    for (const o of camps) for (const f of [exploreSite(o), huntSite(o), lumberSite(o), mineSite(o), monkSite(o)]) if (f) avoid.push([f.x, f.y, 2.5]);
+    for (const c of [...coveSites(), ...polarSites()]) avoid.push([c.x, c.y, 3]);
+    const sites = [];
+    for (const c of world.banditCand) {
+      if (sites.length >= 3) break;
+      const { x, y, i } = c; let ok = true;
+      for (let dy = -1; dy <= 1 && ok; dy++) for (let dx = -1; dx <= 1; dx++) { const j = i + dy * W + dx; if (sim.owner[j] || (world.town && world.town[j]) || (world.rockAt && world.rockAt[j] >= 0)) { ok = false; break; } }
+      if (!ok) continue;
+      let near = null, nd = 1e9; for (const o of camps) { const d = Math.hypot(o.camp.x + .5 - x, o.camp.y + .5 - y); if (d < nd) { nd = d; near = o; } }
+      if (!near || nd < (world.ext.get(near.id) || 2) + 4 || nd > 25 || near.era < 1) continue;
+      if (avoid.some(([ux, uy, ur]) => Math.hypot(x - ux, y - uy) < ur) || sites.some(s => Math.hypot(s.x - x, s.y - y) < 12)) continue;
+      sites.push(Object.assign({}, c, { era: Math.min(6, near.era), tribe: near.id, k: c.i % 97 }));
+    }
+    world.banditAt = { v: key, sites }; return sites;
+  }
+  function banditHideout(D, B, era, k) {
+    // +z faces the open ground; the woods close in behind at -z
+    const lit = (world.night || 0) > .3;
+    const glow = (x, y, z, f) => { if (lit && world.beaconFires) { const p = new THREE.Vector3(x, y, z).applyMatrix4(B); world.beaconFires.push([p.x, p.y, p.z, f, false, p.y - y]); } };
+    const man = (x, z, a, c, q, walk, hood) => { const sw = walk ? Math.sin(clock * 5 + q) * .45 : 0;
+      for (const s of [-1, 1]) part(D, 'box', B, x + s * .011, 0, z, .014, .042, .014, '#2e2a24', s * sw, a, 0);
+      part(D, 'box', B, x, .04, z, .036, .046, .024, c, 0, a, 0); part(D, 'sphere', B, x, .098, z, .019, .019, .019, '#b88a62');
+      if (hood) part(D, 'cone', B, x, .1, z, .036, .04, .036, hood);
+      else part(D, 'box', B, x, .095, z + Math.cos(a) * .012, .03, .012, .006, '#1a1a1a', 0, a, 0); };   // a mask over the face
+    const fire = (x, z) => { const fl = .8 + Math.sin(clock * 9 + k) * .2 + (world.night || 0) * .4;
+      for (let q = 0; q < 5; q++) part(D, 'sphere', B, x + Math.cos(q * 1.26) * .05, -.01, z + Math.sin(q * 1.26) * .05, .025, .02, .025, '#6a6560');
+      part(D, 'cone', B, x, 0, z, .045 * fl, .08 * fl, .045 * fl, '#ff9a3c'); glow(x, .05, z, .35);
+      for (let p = 0; p < 3; p++) { const ph = (clock * .3 + p / 3 + k) % 1; part(D, 'sphere', B, x + ph * .08, .1 + ph * .45, z - ph * .05, .03 + ph * .08, .03 + ph * .08, .03 + ph * .08, '#8a8680'); } };
+    const look = (c, hood) => { const f = (clock * .05 + k * .1) % 1, a = f * Math.PI * 2; man(Math.cos(a) * .36, Math.sin(a) * .36, a + Math.PI, c, 9, true, hood); };
+    part(D, 'cyl', B, 0, -.05, 0, .46, .06, .42, '#5a5038');   // trampled earth
+    if (era <= 1) {
+      // a cave lair under a rock overhang, a fire, stolen goats in a brush pen
+      for (const [x, z, s] of [[-.2, -.3, .32], [.08, -.36, .26], [-.38, -.12, .2]]) part(D, 'sphere', B, x, -.08, z, s, s * .9, s * .8, '#7a7268');
+      part(D, 'sphere', B, -.12, -.03, -.17, .14, .11, .06, '#1e1a16');
+      fire(.05, .02);
+      for (let q = 0; q < 7; q++) { const a = q / 7 * Math.PI * 2; part(D, 'cyl', B, .28 + Math.cos(a) * .1, -.01, .18 + Math.sin(a) * .1, .012, .07, .012, '#5a4a32', .2 * Math.cos(a), 0, .2 * Math.sin(a)); }
+      for (const [x, z] of [[.26, .16], [.31, .22]]) { part(D, 'box', B, x, .02, z, .03, .03, .06, '#e8e0d0'); part(D, 'sphere', B, x, .045, z + .035, .018, .018, .02, '#d8d0c0'); for (const s of [-1, 1]) part(D, 'box', B, x + s * .01, -.01, z, .006, .03, .006, '#4a4038'); }
+      man(-.1, .12, .4, '#6a5038', 1, false, '#5a4a32'); man(.18, -.05, -1, '#7a5a3a', 2, false, '#5a4a32'); look('#6a5038', '#4a3a2a');
+    } else if (era === 2) {
+      // lean-tos of branches round a fire, a looted merchant cart, a target on a tree stump, outlaws in green hoods
+      for (const [x, z, a] of [[-.25, -.22, .3], [.2, -.26, -.3]]) { part(D, 'prism', B, x, -.01, z, .26, .16, .2, '#5a6a3a', 0, a, 0); part(D, 'box', B, x, -.01, z - .02, .24, .02, .16, '#7a6a48', 0, a, 0); }
+      fire(0, 0);
+      const C = B.clone().multiply(tmpM.makeTranslation(.28, 0, .15)).multiply(new THREE.Matrix4().makeRotationY(.6));
+      part(D, 'box', C, 0, .04, 0, .12, .05, .2, '#7a5a3a'); for (const s of [-1, 1]) part(D, 'cyl', C, s * .07, .045, 0, .045, .012, .045, '#4a3a28', 0, 0, Math.PI / 2);
+      for (let q = 0; q < 3; q++) part(D, 'box', C, (q - 1) * .035, .09 + (q % 2) * .02, -.02, .03, .03, .04, ['#c8a050', '#8a3a3a', '#d8d0c0'][q]);
+      part(D, 'cyl', B, -.32, -.01, .2, .04, .05, .04, '#6a5038'); part(D, 'cyl', B, -.32, .05, .2, .035, .004, .035, '#e8e0c8', Math.PI / 2, 0, 0); part(D, 'cyl', B, -.32, .05, .202, .015, .004, .015, '#c83a2a', Math.PI / 2, 0, 0);
+      man(-.12, .12, 2.5, '#3a5a2a', 1, false, '#2f4a22'); man(.12, .1, -2.5, '#4a6a32', 2, false, '#2f4a22'); look('#3a5a2a', '#2f4a22');
+    } else if (era === 3) {
+      // a ruined watch tower, horses tethered to a rail, masked highwaymen in tricorns round a fire, a plundered coach chest
+      part(D, 'cyl', B, -.22, -.02, -.22, .13, .3, .13, '#8a8478'); part(D, 'box', B, -.17, .26, -.18, .08, .08, .05, '#8a8478'); part(D, 'box', B, -.26, .22, -.28, .06, .1, .06, '#8a8478');
+      part(D, 'box', B, -.22, -.02, -.1, .05, .1, .02, '#1a1612');
+      part(D, 'box', B, .3, .06, -.15, .02, .01, .26, '#5a4028'); for (const z of [-.27, -.03]) part(D, 'cyl', B, .3, -.01, z, .008, .08, .008, '#5a4028');
+      for (const z of [-.2, -.08]) miniHorse(D, B, .24, z, 0);
+      fire(0, .05);
+      part(D, 'box', B, .12, -.01, .22, .1, .06, .07, '#5a3a22'); part(D, 'box', B, .12, .05, .22, .1, .015, .07, '#c8a050'); for (let q = 0; q < 4; q++) part(D, 'sphere', B, .09 + q * .02, .06, .25, .012, .008, .012, '#e8c840');
+      const tri = '#1a1a1c';
+      for (const [x, z, a, q] of [[-.08, .15, 2.6, 1], [.1, .1, -2.4, 2]]) { man(x, z, a, '#3a2a2a', q, false, null); part(D, 'cone', B, x, .113, z, .045, .022, .045, tri); }
+      look('#2a2a30', null); part(D, 'cone', B, Math.cos((clock * .05 + k * .1) % 1 * Math.PI * 2) * .36, .113, Math.sin((clock * .05 + k * .1) % 1 * Math.PI * 2) * .36, .045, .022, .045, tri);
+    } else if (era === 4) {
+      // a gang's log shack with a stovepipe, a rail corral with horses, a blown-open strongbox, outlaws in wide hats
+      part(D, 'box', B, -.18, -.01, -.22, .3, .16, .2, '#6a4a30'); part(D, 'prism', B, -.18, .15, -.22, .34, .08, .24, '#4a3626'); for (let l = 0; l < 4; l++) part(D, 'cyl', B, -.18, .02 + l * .04, -.12, .018, .3, .018, '#5a3e26', 0, 0, Math.PI / 2);
+      part(D, 'box', B, -.12, -.01, -.115, .06, .1, .005, '#3a2a1a'); part(D, 'cyl', B, -.06, .15, -.26, .012, .12, .012, '#2a2a2a');
+      for (let p = 0; p < 3; p++) { const ph = (clock * .3 + p / 3 + k) % 1; part(D, 'sphere', B, -.06 + ph * .06, .28 + ph * .4, -.26, .025 + ph * .06, .025 + ph * .06, .025 + ph * .06, '#8a8680'); }
+      for (let q = 0; q < 8; q++) { const a = q / 8 * Math.PI * 2; part(D, 'cyl', B, .24 + Math.cos(a) * .15, -.01, -.05 + Math.sin(a) * .13, .008, .07, .008, '#6a5038'); part(D, 'box', B, .24 + Math.cos(a + .39) * .145, .05, -.05 + Math.sin(a + .39) * .125, .11, .006, .006, '#6a5038', 0, -a - .39 - Math.PI / 2, 0); }
+      for (const z of [-.1, .02]) miniHorse(D, B, .24, z, 1);
+      fire(-.02, .1);
+      part(D, 'box', B, .1, -.01, .28, .08, .06, .06, '#2a2a2e'); part(D, 'box', B, .1, .05, .31, .08, .04, .005, '#2a2a2e', -1.1, 0, 0); for (let q = 0; q < 3; q++) part(D, 'box', B, .08 + q * .02, .05, .28, .015, .006, .01, '#7aa060');
+      for (const [x, z, a, q] of [[-.15, .18, 2.6, 1], [.08, .16, -2.4, 2]]) { man(x, z, a, '#5a4a3a', q, false, null); part(D, 'cyl', B, x, .108, z, .045, .008, .045, '#3a2a1e'); part(D, 'cyl', B, x, .108, z, .022, .03, .022, '#3a2a1e'); }
+      look('#4a3a2a', null);
+    } else if (era === 5) {
+      // a bootleggers' still in the woods: a copper pot with a coil, stacked crates and barrels, an old truck, a tarp shelter
+      part(D, 'cyl', B, -.18, -.01, -.18, .1, .12, .1, '#b8703a'); part(D, 'sphere', B, -.18, .1, -.18, .08, .06, .08, '#b8703a'); part(D, 'cyl', B, -.13, .16, -.18, .01, .12, .01, '#a8602a', 0, 0, -1.2);
+      part(D, 'cyl', B, -.02, -.01, -.2, .05, .1, .05, '#6a5038'); fire(-.18, -.05);
+      for (let q = 0; q < 6; q++) part(D, 'box', B, .05 + (q % 3) * .07, -.01 + Math.floor(q / 3) * .06, -.28, .06, .06, .06, '#8a6a42');
+      for (const x of [.28, .36]) part(D, 'cyl', B, x, -.01, -.2, .035, .08, .035, '#6a4a2a');
+      part(D, 'box', B, -.35, .12, -.05, .2, .008, .2, '#4a5a3a', .15, 0, 0); for (const [x, z] of [[-.44, -.14], [-.26, -.14], [-.44, .04], [-.26, .04]]) part(D, 'cyl', B, x, -.01, z, .006, z < 0 ? .15 : .1, .006, '#5a4028');
+      const Tr = B.clone().multiply(tmpM.makeTranslation(.22, 0, .18)).multiply(new THREE.Matrix4().makeRotationY(-.5));
+      part(D, 'box', Tr, 0, .03, .05, .12, .07, .14, '#2a3a2a'); part(D, 'box', Tr, 0, .03, -.07, .12, .1, .1, '#2a3a2a'); part(D, 'box', Tr, 0, .1, -.07, .1, .04, .006, '#8ab0c8');
+      for (const [x, z] of [[-.065, .08], [.065, .08], [-.065, -.08], [.065, -.08]]) part(D, 'cyl', Tr, x, .028, z, .028, .016, .028, '#1a1a1a', 0, 0, Math.PI / 2);
+      for (let q = 0; q < 2; q++) part(D, 'box', Tr, (q - .5) * .05, .1, .06, .045, .04, .045, '#8a6a42');
+      man(-.06, .02, 2.8, '#4a4a52', 1, false, null); part(D, 'cyl', B, -.06, .108, .02, .03, .012, .03, '#3a3a40'); man(.05, .12, -2.4, '#6a5a4a', 2, true, null);
+      look('#3a3a42', null);
+    } else {
+      // a smugglers' camp under camouflage netting: crates, fuel cans, dirt bikes, a satellite phone mast, a lookout with binoculars
+      for (const [x, z] of [[-.38, -.32], [.18, -.32], [-.38, .02], [.18, .02]]) part(D, 'cyl', B, x, -.01, z, .006, .17, .006, '#4a4a3a');
+      part(D, 'box', B, -.1, .16, -.15, .6, .01, .38, '#4a5a32'); for (let q = 0; q < 8; q++) part(D, 'box', B, -.35 + (q % 4) * .16, .17, -.28 + Math.floor(q / 4) * .2, .1, .008, .09, q % 2 ? '#6a6a3a' : '#3a4a2a', 0, q, 0);
+      for (let q = 0; q < 6; q++) part(D, 'box', B, -.3 + (q % 3) * .09, -.01 + Math.floor(q / 3) * .07, -.22, .08, .07, .06, q % 2 ? '#5a6a4a' : '#6a5a3a');
+      for (let q = 0; q < 4; q++) part(D, 'box', B, .05 + q * .03, -.01, -.1, .025, .05, .035, q % 2 ? '#c83a2a' : '#3a6a3a');
+      for (const [x, z, a] of [[.3, .1, .4], [.34, .24, .2]]) { const M = B.clone().multiply(tmpM.makeTranslation(x, 0, z)).multiply(new THREE.Matrix4().makeRotationY(a));
+        for (const s of [-1, 1]) part(D, 'cyl', M, 0, .025, s * .045, .025, .012, .025, '#1a1a1a', 0, 0, Math.PI / 2);
+        part(D, 'box', M, 0, .04, 0, .02, .025, .1, '#e86a2a'); part(D, 'box', M, 0, .065, .02, .015, .01, .05, '#1a1a1a'); part(D, 'box', M, 0, .07, .05, .05, .006, .006, '#5a5a5a'); }
+      part(D, 'cyl', B, .32, -.01, -.3, .006, .3, .006, '#8a8a8a'); part(D, 'sphere', B, .32, .3, -.3, .02, .012, .02, '#d8d8d8');
+      fire(-.05, .15);
+      man(-.2, .15, 2.6, '#4a4a3a', 1, false, null); man(.08, .25, -2.4, '#3a3a32', 2, false, null);
+      look('#4a4a3a', null);
+    }
+  }
+  function updateBandits() {
+    const D = world.dset;
+    for (const c of banditSites()) banditHideout(D, base(wx(c.x), c.h, wz(c.y), c.head, 1), c.era, c.k);
+  }
   function updateLumber() {
     const D = world.dset;
     for (const t of sim.tribes.values()) {
@@ -8359,7 +8483,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       const B = base(wx(x), -.03 + Math.sin(clock * 2 + s.id) * .025, wz(y), s.heading, 1.1);
       if (s.merchant) merchant(world.dset, B, s.era, t.color, s.amt > 0 && s.mode === 'trade'); else ship(world.dset, B, s.era, t.color, STY(t.style), s.id);
     }
-    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateMarkets(); updateMonasteries(); updateUniversities(); updatePolar(); updateSeaWalls(); updateGraves(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
+    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateMarkets(); updateMonasteries(); updateUniversities(); updatePolar(); updateSeaWalls(); updateGraves(); updateBandits(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
     const D = world.dset;
     for (const e of sim.effects) {
       if (e.type !== 'torpedo' && e.type !== 'missile') continue;
@@ -8908,6 +9032,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     for (const c of polarSites()) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) world.siteClear.add(c.i + d);   // and polar stations
     for (const t of sim.tribes.values()) { const c = seaWallSite(t); if (c) for (const i of c.clr) world.siteClear.add(i); }   // and sea walls
     for (const t of sim.tribes.values()) { const c = graveSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) if (!(world.town && world.town[c.i + d])) world.siteClear.add(c.i + d); }   // and war cemeteries
+    for (const c of banditSites()) world.siteClear.add(c.i);   // and bandit hideouts
       // and the terraced hillsides   // and the hilltop beacon   // and a clearing for the logging camp
                       // and for observatories               // and for the shipyard
     for (const bw of borderWalls()) drawBorderWall(S, bw, lamps);
@@ -9213,6 +9338,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   window.addEventListener('focusGrave', e => { if (e.detail.make) for (const t of sim.tribes.values()) { t.fallen = Math.max(t.fallen || 0, e.detail.make); if (e.detail.fresh) t.lastWarDead = sim.year(); }
     const ts = [...sim.tribes.values()].filter(t => graveSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__grave = ts.length + (t ? ' ' + t.name + ' era ' + t.era + ' fallen ' + t.fallen : ''); if (!t) return;
     const c = graveSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .3, a: c.head + 2.6 } })); });
+  window.addEventListener('focusBandit', e => { const cs = banditSites(), c = cs[(e.detail.i || 0) % Math.max(1, cs.length)]; window.__bandit = cs.length + (c ? ' era ' + c.era : ''); if (!c) return;
+    window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .3, a: c.head + .5 } })); });
   window.addEventListener('focusBridge', e => { const rs = []; for (const r of world.tradeRoads || []) { if (r.br === undefined) r.br = bridgesOf(r); for (const br of r.br) rs.push([r, br]); } if (e.detail.era !== undefined) { const f = rs.filter(([r]) => r.era === e.detail.era); if (f.length) rs.splice(0, rs.length, ...f); } const [r, br] = rs[(e.detail.i || 0) % Math.max(1, rs.length)] || []; window.__bridge = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era + ' S ' + br.S.toFixed(2) + ' H ' + br.H.toFixed(2) : ''); if (!r) return; window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: br.x, y: br.y, h: br.yc + br.H * .5, d: e.detail.d || .33, a: br.head + 1.3 } })); });
   window.addEventListener('focusCrossing', e => { const rs = (world.tradeRoads || []).filter(r => (r.c = crossingOf(r))), r = rs[(e.detail.i || 0) % Math.max(1, rs.length)]; window.__cross = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era : ''); if (!r) return; if (e.detail.war) { const w = { since: sim.tick, deaths: 0 }; r.a.wars.set(r.b.id, w); r.b.wars.set(r.a.id, w); } window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: r.c.x, y: r.c.y, h: r.c.h + .2, d: e.detail.d || .33, a: r.c.head + 1.1 } })); });
   window.addEventListener('focusObs', e => { const ts = [...sim.tribes.values()].filter(t => t.members.size >= 8 && obsSite(t)), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__obs = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return; const st = obsSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: st.x, y: st.y + .3, h: st.h, d: e.detail.d || .35 } })); });
