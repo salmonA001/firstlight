@@ -1439,7 +1439,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
         case 'tsunami': {
           let killed = 0; this.effects.push({ type: 'wave', x: o.x, y: o.y, x2: px, y2: py, ttl: 90, t0: 90 });
           for (const a of this.members(t)) if (Math.hypot(a.x - px, a.y - py) < 4 && this.r() < .25) { this.kill(a, 'disaster'); killed++; }
-          if (t.huts > 2) t.huts--;
+          if (t.huts > 2) t.huts--; t.ruinYear = this.year();
           return this.emit('disaster', `A tsunami struck the coast of the ${t.name}${killed ? `, killing ${killed}` : ''}.`, { tribe: t.id });
         }
       }
@@ -1599,13 +1599,13 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
         case 'meteor': {
           for (const a of people(5)) { const d = Math.hypot(a.x - x, a.y - y); if (d <= 2.5 || (a.health -= 60) <= 0) { this.kill(a, 'disaster'); n++; } }
           area(3, i => { if (this.terrain[i] === T.FOREST || this.terrain[i] === T.FARM) { this.terrain[i] = T.GRASS; this.wood[i] = 0; this.dirty.add(i); } this.food[i] = 0; });
-          for (const t of ts) if (dist(t.camp, p) <= 5) { t.huts = Math.max(1, Math.floor(t.huts * .4)); t.walls = false; }
+          for (const t of ts) if (dist(t.camp, p) <= 5) { t.huts = Math.max(1, Math.floor(t.huts * .4)); t.walls = false; t.ruinYear = this.year(); }
           this.effects.push({ type: 'blast', x, y, ttl: 50, r: 4 }, { type: 'quake', x, y, ttl: 25 });
           return this.emit('disaster', `A meteor struck ${where}${n ? `, killing ${n}` : ''}.`, { tribe: nearT && nearT.id });
         }
         case 'quake': {
           const hit = ts.filter(t => dist(t.camp, p) <= 14);
-          for (const t of hit) { t.huts = Math.max(1, Math.round(t.huts * (.4 + this.r() * .3))); t.walls = false; for (const a of this.members(t)) if (cheb(a, t.camp) <= 3 && this.r() < .15) { this.kill(a, 'disaster'); n++; } }
+          for (const t of hit) { t.huts = Math.max(1, Math.round(t.huts * (.4 + this.r() * .3))); t.walls = false; t.ruinYear = this.year(); for (const a of this.members(t)) if (cheb(a, t.camp) <= 3 && this.r() < .15) { this.kill(a, 'disaster'); n++; } }
           this.effects.push({ type: 'quake', x, y, ttl: 60 });
           return this.emit('disaster', `An earthquake shook the land ${where}${hit.length ? `, toppling homes in ${hit.length} town${hit.length > 1 ? 's' : ''}` : ''}${n ? ` and killing ${n}` : ''}.`, { tribe: nearT && nearT.id });
         }
@@ -1637,7 +1637,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
         case 'volcano': {
           area(3, (i, tx, ty, d) => { if (this.terrain[i] !== T.WATER) { this.fires.set(i, 10); this.food[i] = 0; if (this.terrain[i] === T.FOREST || this.terrain[i] === T.FARM) { this.terrain[i] = T.GRASS; this.wood[i] = 0; this.dirty.add(i); } this.stone[i] += 6; } });
           for (const a of people(4)) if (this.r() < .7) { this.kill(a, 'disaster'); n++; }
-          for (const t of ts) if (dist(t.camp, p) <= 5) { t.huts = Math.max(1, Math.floor(t.huts * .5)); t.walls = false; }
+          for (const t of ts) if (dist(t.camp, p) <= 5) { t.huts = Math.max(1, Math.floor(t.huts * .5)); t.walls = false; t.ruinYear = this.year(); }
           this.effects.push({ type: 'blast', x, y, ttl: 70, r: 3 }, { type: 'quake', x, y, ttl: 40 });
           return this.emit('disaster', `A volcano erupted ${where}, burying the land in fire and ash${n ? ` and killing ${n}` : ''}.`, { tribe: nearT && nearT.id });
         }
@@ -7359,6 +7359,122 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     const D = world.dset;
     for (const c of banditSites()) banditHideout(D, base(wx(c.x), c.h, wz(c.y), c.head, 1), c.era, c.k);
   }
+  // rebuilding after disasters: when an earthquake, a meteor, a volcano or a tsunami wrecks a town, its people clear the
+  // rubble and raise new homes on a yard at the edge of town for REBUILD_YEARS. Rubble shrinks and a new house rises as the
+  // years pass. Hands and baskets early, a timber treadwheel crane and an ox cart in the Middle Ages and the 1600s-1700s, a
+  // steam crane and horse carts in the 1800s, a bulldozer, a tower crane and relief tents in the 1900s, and an excavator,
+  // a tower crane and rows of prefab shelters in the 2000s.
+  const REBUILD_YEARS = 5;
+  function rebuildOn(t) { return t.ruinYear != null && sim.year() - t.ruinYear < REBUILD_YEARS; }
+  function rebuildSite(t) {
+    if (!world.ext || !rebuildOn(t)) return null;
+    world.rebuildAt = world.rebuildAt || new Map();
+    const ext = (world.ext.get(t.id) || 2) + (t.walls ? 1.4 : .6), key = sim.ownerVersion + ':' + Math.round(ext * 2) + ':' + (world.sites || []).length, c = world.rebuildAt.get(t.id);
+    if (c && c.v === key) return c.site;
+    const avoid = (world.sites || []).map(st => [st.x, st.y, (st.len || 2) / 2 + 1]);
+    for (const o of sim.tribes.values()) if (Math.hypot(o.camp.x - t.camp.x, o.camp.y - t.camp.y) < 24) {
+      for (const f of [mineSite(o), lumberSite(o), beaconSite(o), oilSite(o), obsSite(o), yardSite(o), saltSite(o), fishSite(o), plagueSite(o), drillSite(o), ranchSite(o), huntSite(o), fairSite(o), tombSite(o), jailSite(o), stageSite(o), gardenSite(o), arsenalSite(o), exploreSite(o), navalSite(o), peaceSite(o), marketSite(o), monkSite(o), uniSite(o), seaWallSite(o), graveSite(o), o.port != null && coastSite(o), ...victorySpots(o), ...windSites(o)]) if (f) avoid.push([f.x, f.y, 1.9]);
+      for (const f of [...terraceSites(o), ...orchardSites(o)]) avoid.push([f.x, f.y, 1.4]);
+      for (const s of [raceSite(o), airbaseSite(o)]) if (s) for (const i of s.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.4]);
+      if (o.port != null) avoid.push([o.port % W + .5, ((o.port / W) | 0) + .5, 1.8]);
+      const og = o !== t && world.rebuildAt.get(o.id); if (og && og.site) avoid.push([og.site.x, og.site.y, 2.2]);
+    }
+    for (const r of (sim.religions || new Map()).values()) { const h = holySite(r); if (h) for (const i of h.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.5]); }
+    let best = null, bd = 1e9;
+    for (let dy = -9; dy <= 9; dy++) for (let dx = -9; dx <= 9; dx++) {
+      const x = t.camp.x + dx, y = t.camp.y + dy, d = Math.hypot(dx, dy); if (d < ext + .6 || d > ext + 5.5 || x < 2 || y < 2 || x >= W - 2 || y >= H - 2) continue;
+      const i = y * W + x, trn = sim.terrain[i]; if ((trn !== T.GRASS && trn !== T.SAND && trn !== T.FARM) || (sim.owner[i] && sim.owner[i] !== t.id) || (sim.river && sim.river[i]) || (world.town && world.town[i]) || (world.rockAt && world.rockAt[i] >= 0)) continue;
+      let ok = true; for (let a = -1; a <= 1 && ok; a++) for (let b = -1; b <= 1; b++) { const px = x + .5 + b * .55, py = y + .5 + a * .55; if (isWater(px, py) || (world.town && world.town[Math.floor(py) * W + Math.floor(px)])) { ok = false; break; } }
+      if (!ok || avoid.some(([ux, uy, ur]) => Math.hypot(x + .5 - ux, y + .5 - uy) < ur)) continue;
+      const hs = [[-.45, -.45], [.45, -.45], [-.45, .45], [.45, .45], [0, 0]].map(([a, b]) => heightAt(x + .5 + a, y + .5 + b)), sl = Math.max(...hs) - Math.min(...hs); if (sl > .22) continue;
+      const score = d + sl * 6 + (trn === T.FARM ? .6 : 0) + hash(x + 3, y + 19) * .4;
+      if (score < bd) { bd = score; best = { i, x: x + .5, y: y + .5, h: Math.max(...hs) + .005, head: Math.atan2(-dx, -dy) }; }
+    }
+    world.rebuildAt.set(t.id, { v: key, site: best }); return best;
+  }
+  function rebuildYard(D, B, t, k) {
+    // +z faces the town. Rubble heaps at -z shrink while the new house at +x rises over the years
+    const era = Math.min(6, t.era), col = t.color, p = Math.min(1, Math.max(0, (sim.year() - t.ruinYear) / REBUILD_YEARS)), sty = STY(t.style);
+    const man = (x, z, a, c, q, walk, hat, carry) => { const sw = walk ? Math.sin(clock * 5 + q) * .45 : 0;
+      for (const s of [-1, 1]) part(D, 'box', B, x + s * .011, 0, z, .014, .042, .014, '#3a3630', s * sw, a, 0);
+      part(D, 'box', B, x, .04, z, .036, .046, .024, c, 0, a, 0); part(D, 'sphere', B, x, .098, z, .019, .019, .019, '#c9a07a');
+      if (hat) part(D, 'dome', B, x, .112, z, .024, .016, .024, hat);
+      if (carry) part(D, 'box', B, x, .118, z, .04, .025, .04, carry, 0, a, 0); };
+    const haul = (q, c, hat, carry) => { const f = (clock * .05 + q * .37 + k * .1) % 1, back = f > .5, u = back ? 1 - (f - .5) * 2 : f * 2;
+      man(-.25 + u * .5, -.05 + q * .05, back ? -Math.PI / 2 : Math.PI / 2, c, q, true, hat, back ? null : carry); };
+    const stone = era >= 4 ? '#9a8a7a' : '#8a8478', wood = '#7a5a3a', hat = era >= 5 ? '#e8c832' : null;
+    part(D, 'box', B, 0, -.3, 0, 1.02, .3, 1.02, '#8a7a5e');   // trodden yard
+    // rubble heaps of broken walls, beams and roof tiles, shrinking as the yard is cleared
+    const r = 1 - p * .75;
+    for (let q = 0; q < 7; q++) { const a = q * 2.4 + k, d = .08 + (q % 3) * .08, x = -.22 + Math.cos(a) * d, z = -.22 + Math.sin(a) * d, s = (.07 + hash(q, k) * .06) * r;
+      part(D, q % 3 ? 'sphere' : 'box', B, x, -.03, z, s * 1.4, s * .8, s * 1.2, q % 2 ? stone : '#a8988a', 0, q, .3); }
+    for (let q = 0; q < 3; q++) if (q < 3 * r) part(D, 'box', B, -.2 + q * .08, .02 * r, -.3 + q * .05, .015, .015, .22, era >= 5 ? '#6a6a6a' : wood, .2, q * .9, .3);
+    // the new house rising on the cleared plot: foundations, walls by the year, then the roof
+    const hx = .2, hz = -.12, wh = .2 * Math.min(1, p * 1.4);
+    part(D, 'box', B, hx, -.01, hz, .32, .03, .26, '#9a948a');
+    if (wh > .01) {
+      const wc = era >= 5 ? '#c8c4bc' : era === 4 ? '#a8543a' : sty === 'nordic' || era <= 1 ? '#8a6a48' : '#c8b898';
+      for (const [x, z, sx, sz] of [[hx, hz - .12, .32, .02], [hx, hz + .12, .32, .02], [hx - .15, hz, .02, .26], [hx + .15, hz, .02, .26]]) part(D, 'box', B, x, .02, z, sx, wh, sz, wc);
+      if (p > .75) part(D, 'prism', B, hx, .02 + wh, hz, .36, .12 * (p - .75) * 4, .3, era >= 5 ? '#5a5a5e' : era === 4 ? '#7a3a2a' : '#6a5038');
+    }
+    // scaffolding round the walls until the roof is on
+    if (p < .9 && era >= 2) for (const [x, z] of [[hx - .18, hz - .15], [hx + .18, hz - .15], [hx - .18, hz + .15], [hx + .18, hz + .15]]) { part(D, 'cyl', B, x, -.01, z, .006, .28, .006, era >= 5 ? '#8a8a8a' : '#8a6a42'); }
+    if (p < .9 && era >= 2) for (const y of [.1, .2]) for (const z of [hz - .15, hz + .15]) part(D, 'box', B, hx, y, z, .38, .008, .03, era >= 5 ? '#8a8a8a' : '#8a6a42');
+    if (era <= 1) {
+      // hands and baskets: carriers take stones from the heaps to the new walls
+      for (let q = 0; q < 3; q++) haul(q, '#8a6a48', null, '#8a8478');
+      man(.02, .25, Math.PI, '#7a5a3a', 7, false, null, null);
+    } else if (era <= 3) {
+      // a treadwheel crane lifting a block, an ox cart hauling rubble away, masons at work
+      const C = B.clone().multiply(tmpM.makeTranslation(.38, 0, .18));
+      part(D, 'cyl', C, 0, .09, 0, .1, .035, .1, wood, 0, 0, Math.PI / 2); for (let q = 0; q < 4; q++) part(D, 'box', C, 0, .09, 0, .004, .19, .008, '#5a4028', clock * 1.5 + q * .785, 0, 0);
+      part(D, 'box', C, -.04, -.01, 0, .01, .34, .01, wood, 0, 0, -.25); part(D, 'box', C, -.12, .3, 0, .2, .01, .01, wood, 0, 0, -.25);
+      const lift = .1 + (Math.sin(clock * .5 + k) * .5 + .5) * .12; part(D, 'box', C, -.2, lift, 0, .002, .33 - lift, .002, '#3a3028'); part(D, 'box', C, -.2, lift - .03, 0, .05, .03, .04, stone);
+      const f = (clock * .04 + k * .1) % 1, back = f > .5, u = back ? 1 - (f - .5) * 2 : f * 2, cz = .32, cx = -.4 + u * .5;
+      const Cart = B.clone().multiply(tmpM.makeTranslation(cx, 0, cz)).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2));
+      part(D, 'box', Cart, 0, .04, 0, .08, .04, .14, wood); for (const s of [-1, 1]) part(D, 'cyl', Cart, s * .05, .04, 0, .04, .01, .04, '#4a3a28', 0, 0, Math.PI / 2);
+      if (!back) part(D, 'sphere', Cart, 0, .07, 0, .06, .04, .1, stone);
+      part(D, 'box', Cart, 0, .045, .16, .045, .045, .1, '#6a5038'); part(D, 'box', Cart, 0, .07, .22, .03, .03, .04, '#6a5038');
+      for (let q = 0; q < 2; q++) haul(q, era === 2 ? '#7a5a3a' : '#5a5a6a', null, stone);
+      man(hx - .05, hz + .2, Math.PI, '#6a5a4a', 6, false, null, null);
+    } else if (era === 4) {
+      // a steam crane with a smoking boiler, horse carts of bricks, workmen in caps
+      const C = B.clone().multiply(tmpM.makeTranslation(.36, 0, .2));
+      part(D, 'box', C, 0, -.01, 0, .12, .05, .14, '#3a3a3e'); part(D, 'cyl', C, .02, .04, .03, .035, .1, .035, '#2a2a2e'); part(D, 'cyl', C, .02, .14, .03, .01, .08, .01, '#1e1e22');
+      for (let q = 0; q < 3; q++) { const ph = (clock * .35 + q / 3 + k) % 1; part(D, 'sphere', C, .02 + ph * .06, .23 + ph * .4, .03, .025 + ph * .06, .025 + ph * .06, .025 + ph * .06, '#6a6866'); }
+      const sw = Math.sin(clock * .3 + k) * .5; part(D, 'box', C, 0, .04, -.03, .015, .015, .36, '#4a4a4e', -.7, sw, 0);
+      part(D, 'box', C, Math.sin(sw) * -.24, .04, -.03 - Math.cos(sw) * .24, .002, .26, .002, '#2a2a2a');
+      const f = (clock * .04 + k * .1) % 1, back = f > .5, u = back ? 1 - (f - .5) * 2 : f * 2;
+      const Cart = B.clone().multiply(tmpM.makeTranslation(-.4 + u * .45, 0, .32)).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2));
+      part(D, 'box', Cart, 0, .05, 0, .09, .04, .15, '#5a4028'); for (const s of [-1, 1]) part(D, 'cyl', Cart, s * .055, .045, 0, .045, .01, .045, '#2a2a2a', 0, 0, Math.PI / 2);
+      if (back) for (let q = 0; q < 4; q++) part(D, 'box', Cart, (q % 2 - .5) * .04, .09 + Math.floor(q / 2) * .02, 0, .035, .018, .06, '#a8543a');
+      miniHorse(D, Cart, 0, .14, 2);
+      for (let q = 0; q < 2; q++) haul(q, '#4a4a5a', '#3a3a3e', '#a8543a');
+      man(hx, hz + .2, Math.PI, '#5a4a3a', 6, false, '#2a2a2e', null);
+    } else {
+      // a tower crane over the new block, a bulldozer pushing rubble (an excavator from the 2000s), relief shelters for the homeless
+      const T0 = B.clone().multiply(tmpM.makeTranslation(.42, 0, -.38));
+      part(D, 'box', T0, 0, -.01, 0, .04, .7, .04, '#e8c832'); for (let q = 0; q < 7; q++) part(D, 'box', T0, 0, q * .1, 0, .045, .006, .045, '#c8a822');
+      const sw = clock * .15 + k; const J = T0.clone().multiply(tmpM.makeTranslation(0, .69, 0)).multiply(new THREE.Matrix4().makeRotationY(sw));
+      part(D, 'box', J, 0, 0, -.12, .03, .03, .6, '#e8c832'); part(D, 'box', J, 0, -.02, .14, .07, .05, .06, '#6a6a6a'); part(D, 'box', J, 0, -.03, .02, .04, .04, .04, '#3a6aa0');
+      part(D, 'box', J, 0, -.3, -.35, .002, .3, .002, '#2a2a2a'); part(D, 'box', J, 0, -.33, -.35, .06, .03, .04, era >= 6 ? '#c8c4bc' : '#9a8a7a');
+      const f = (clock * .06 + k * .1) % 1, u = f < .5 ? f * 2 : 2 - f * 2, M = B.clone().multiply(tmpM.makeTranslation(-.38 + u * .2, 0, -.05)).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2 + (f < .5 ? Math.PI : 0)));
+      part(D, 'box', M, 0, .015, 0, .1, .04, .13, '#2a2a2a');
+      part(D, 'box', M, 0, .05, -.01, .09, .05, .09, '#e8a822'); part(D, 'box', M, 0, .1, .01, .06, .05, .05, '#e8a822'); part(D, 'box', M, 0, .12, .01, .05, .03, .045, '#8ab0c8');
+      if (era === 5) { part(D, 'box', M, 0, .02, .1, .14, .05, .015, '#d89a1a', .2, 0, 0); }
+      else { part(D, 'box', M, 0, .11, -.08, .02, .02, .16, '#e8a822', -.7 + Math.sin(clock + k) * .2, 0, 0); part(D, 'box', M, 0, .04, -.17, .05, .04, .04, '#d89a1a'); }
+      for (let q = 0; q < 2; q++) haul(q, era >= 6 ? '#e86a2a' : '#4a5a6a', hat, null);
+      // relief shelters: canvas tents in the 1900s, white prefab cabins in the 2000s, with a family or two
+      for (let q = 0; q < 4; q++) { const x = -.38 + q * .17, z = .32;
+        if (era === 5) { part(D, 'prism', B, x, -.01, z, .12, .1, .14, '#5a7aa0'); part(D, 'box', B, x, -.01, z + .071, .03, .06, .002, '#2a3040'); }
+        else { part(D, 'box', B, x, -.01, z, .13, .09, .14, '#eceae4'); part(D, 'box', B, x, .08, z, .14, .012, .15, '#3a6aa0'); part(D, 'box', B, x + .03, .01, z + .071, .03, .06, .002, '#5a5a5e'); } }
+      man(-.12, .2, Math.PI, '#7a4a5a', 8, false, null, null); man(.15, .2, -2.8, '#4a6a5a', 9, false, null, null);
+    }
+  }
+  function updateRebuild() {
+    const D = world.dset;
+    for (const t of sim.tribes.values()) { const st = rebuildSite(t); if (st) rebuildYard(D, base(wx(st.x), st.h, wz(st.y), st.head, 1.1), t, t.id); }
+  }
   function updateLumber() {
     const D = world.dset;
     for (const t of sim.tribes.values()) {
@@ -8483,7 +8599,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       const B = base(wx(x), -.03 + Math.sin(clock * 2 + s.id) * .025, wz(y), s.heading, 1.1);
       if (s.merchant) merchant(world.dset, B, s.era, t.color, s.amt > 0 && s.mode === 'trade'); else ship(world.dset, B, s.era, t.color, STY(t.style), s.id);
     }
-    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateMarkets(); updateMonasteries(); updateUniversities(); updatePolar(); updateSeaWalls(); updateGraves(); updateBandits(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
+    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateMarkets(); updateMonasteries(); updateUniversities(); updatePolar(); updateSeaWalls(); updateGraves(); updateBandits(); updateRebuild(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
     const D = world.dset;
     for (const e of sim.effects) {
       if (e.type !== 'torpedo' && e.type !== 'missile') continue;
@@ -9033,6 +9149,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     for (const t of sim.tribes.values()) { const c = seaWallSite(t); if (c) for (const i of c.clr) world.siteClear.add(i); }   // and sea walls
     for (const t of sim.tribes.values()) { const c = graveSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) if (!(world.town && world.town[c.i + d])) world.siteClear.add(c.i + d); }   // and war cemeteries
     for (const c of banditSites()) world.siteClear.add(c.i);   // and bandit hideouts
+    for (const t of sim.tribes.values()) { const c = rebuildSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) if (!(world.town && world.town[c.i + d])) world.siteClear.add(c.i + d); }   // and rebuilding yards
       // and the terraced hillsides   // and the hilltop beacon   // and a clearing for the logging camp
                       // and for observatories               // and for the shipyard
     for (const bw of borderWalls()) drawBorderWall(S, bw, lamps);
@@ -9340,6 +9457,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     const c = graveSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .3, a: c.head + 2.6 } })); });
   window.addEventListener('focusBandit', e => { const cs = banditSites(), c = cs[(e.detail.i || 0) % Math.max(1, cs.length)]; window.__bandit = cs.length + (c ? ' era ' + c.era : ''); if (!c) return;
     window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .3, a: c.head + .5 } })); });
+  window.addEventListener('focusRebuild', e => { if (e.detail.make != null) for (const t of sim.tribes.values()) t.ruinYear = sim.year() - e.detail.make;
+    const ts = [...sim.tribes.values()].filter(t => rebuildSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__rebuild = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return;
+    const c = rebuildSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .3, a: c.head + 2.6 } })); });
   window.addEventListener('focusBridge', e => { const rs = []; for (const r of world.tradeRoads || []) { if (r.br === undefined) r.br = bridgesOf(r); for (const br of r.br) rs.push([r, br]); } if (e.detail.era !== undefined) { const f = rs.filter(([r]) => r.era === e.detail.era); if (f.length) rs.splice(0, rs.length, ...f); } const [r, br] = rs[(e.detail.i || 0) % Math.max(1, rs.length)] || []; window.__bridge = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era + ' S ' + br.S.toFixed(2) + ' H ' + br.H.toFixed(2) : ''); if (!r) return; window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: br.x, y: br.y, h: br.yc + br.H * .5, d: e.detail.d || .33, a: br.head + 1.3 } })); });
   window.addEventListener('focusCrossing', e => { const rs = (world.tradeRoads || []).filter(r => (r.c = crossingOf(r))), r = rs[(e.detail.i || 0) % Math.max(1, rs.length)]; window.__cross = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era : ''); if (!r) return; if (e.detail.war) { const w = { since: sim.tick, deaths: 0 }; r.a.wars.set(r.b.id, w); r.b.wars.set(r.a.id, w); } window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: r.c.x, y: r.c.y, h: r.c.h + .2, d: e.detail.d || .33, a: r.c.head + 1.1 } })); });
   window.addEventListener('focusObs', e => { const ts = [...sim.tribes.values()].filter(t => t.members.size >= 8 && obsSite(t)), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__obs = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return; const st = obsSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: st.x, y: st.y + .3, h: st.h, d: e.detail.d || .35 } })); });

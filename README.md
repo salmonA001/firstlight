@@ -306,6 +306,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Bandit hideouts](docs/bandits.png)
 
+- **Rebuilding after disasters:** when an earthquake, a meteor, a volcano or a tsunami wrecks a town, its people spend five years clearing the rubble and raising new homes on a yard at the edge of town. The rubble heaps shrink and a new house rises year by year: carriers with stones at first, a treadwheel crane and an ox cart in the Middle Ages, a smoking steam crane and horse carts of bricks in the 1800s, a bulldozer, a tower crane and relief tents in the 1900s, and an excavator, a tower crane and prefab shelters in the 2000s.
+
+  ![Rebuilding after disasters](docs/rebuilding.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
