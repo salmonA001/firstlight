@@ -7586,6 +7586,100 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     const D = world.dset;
     for (const c of oasisSites()) oasis(D, base(wx(c.x), c.h, wz(c.y), c.head, 1.2), c);
   }
+  // winter on the ice: in snowy lands, when the water by town freezes, its people go out on the ice. Fishers at holes
+  // with a sledge early, a frost fair with striped stalls, skaters and a horse sledge in the Middle Ages and the
+  // 1600s-1700s, skaters in top hats and ice cutters sawing blocks for the ice house in the 1800s, a hockey rink and
+  // ice-fishing shacks in the 1900s, and a floodlit rink with snowmobiles in the 2000s. Only in winter.
+  function iceOn() { return (world.snowAmt || 0) > .45 || world._iceForce; }
+  function iceSite(t) {
+    if (!world.ext || t.members.size < 6 || !(BIOME_SNOW[sim.biome[t.camp.y * W + t.camp.x]] || [0])[0]) return null;
+    world.iceAt = world.iceAt || new Map();
+    const ext = (world.ext.get(t.id) || 2) + (t.walls ? 1.2 : .4), key = sim.ownerVersion + ':' + Math.round(ext * 2) + ':' + (world.sites || []).length, c = world.iceAt.get(t.id);
+    if (c && c.v === key) return c.site;
+    const avoid = [];
+    for (const o of sim.tribes.values()) if (Math.hypot(o.camp.x - t.camp.x, o.camp.y - t.camp.y) < 24) {
+      for (const f of [fishSite(o), navalSite(o), seaWallSite(o), saltSite(o), yardSite(o), o.port != null && coastSite(o)]) if (f) avoid.push([f.x, f.y, 2.2]);
+      if (o.port != null) avoid.push([o.port % W + .5, ((o.port / W) | 0) + .5, 2]);
+    }
+    for (const cv of coveSites()) avoid.push([cv.x, cv.y, 2.5]);
+    const R = Math.ceil(ext + 5);
+    let best = null, bd = 1e9;
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const x = t.camp.x + dx, y = t.camp.y + dy, d = Math.hypot(dx, dy); if (d < ext - .5 || d > ext + 5 || x < 3 || y < 3 || x >= W - 3 || y >= H - 3) continue;
+      const i = y * W + x, tr = sim.terrain[i]; if ((tr !== T.SAND && tr !== T.GRASS) || (sim.owner[i] && sim.owner[i] !== t.id) || (world.town && world.town[i]) || (world.rockAt && world.rockAt[i] >= 0)) continue;
+      if (!(BIOME_SNOW[sim.biome[i]] || [0])[0]) continue;
+      let sea = null; for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if ([.7, 1.1, 1.5].every(r => [-.5, 0, .5].every(p => isWater(x + .5 + ox * r + oy * p, y + .5 + oy * r + ox * p)))) sea = [ox, oy];
+      if (!sea || isWater(x + .5 - sea[0] * .5, y + .5 - sea[1] * .5)) continue;
+      if (avoid.some(([ux, uy, ur]) => Math.hypot(x + .5 - ux, y + .5 - uy) < ur)) continue;
+      const hs = [[-.4, -.4], [.4, -.4], [-.4, .4], [.4, .4], [0, 0]].map(([a, b]) => heightAt(x + .5 + a, y + .5 + b)), sl = Math.max(...hs) - Math.min(...hs); if (sl > .35) continue;
+      const score = d + sl * 4 + hash(x + 7, y + 29) * .4;
+      if (score < bd) { bd = score; best = { i, x: x + .5 - sea[0] * .1, y: y + .5 - sea[1] * .1, h: Math.max(.02, Math.min(...hs) + sl * .5), head: Math.atan2(sea[0], sea[1]) }; }
+    }
+    world.iceAt.set(t.id, { v: key, site: best }); return best;
+  }
+  function iceFair(D, B, t, k, sy) {
+    // sy: the water surface in local units. The shore runs along z ~ .3; the frozen water lies at +z, the ice centred at z = 1
+    const era = Math.min(6, t.era), col = t.color, lit = (world.night || 0) > .3, iy = sy + .012, cz = 1;
+    const glow = (x, y, z, f) => { if (lit && world.beaconFires) { const p = new THREE.Vector3(x, y, z).applyMatrix4(B); world.beaconFires.push([p.x, p.y, p.z, f, false, p.y - y]); } };
+    const man = (x, z, a, c, q, pose, hat) => { const sw = pose === 'skate' ? Math.sin(clock * 3 + q) * .5 : pose === 'walk' ? Math.sin(clock * 5 + q) * .4 : 0, y = iy;
+      if (pose === 'sit') { part(D, 'box', B, x, y, z, .04, .04, .04, c); part(D, 'sphere', B, x, y + .05, z, .02, .02, .02, '#e0b898'); if (hat) part(D, 'cone', B, x, y + .062, z, .03, .03, .03, hat); return; }
+      for (const s of [-1, 1]) part(D, 'box', B, x + s * .011, y, z, .014, .042, .014, '#2a2a30', s * sw, a, 0);
+      part(D, 'box', B, x, y + .04, z, .038, .048, .026, c, pose === 'skate' ? .3 : 0, a, 0); part(D, 'sphere', B, x, y + .098, z, .019, .019, .019, '#e0b898');
+      if (hat === 'top') part(D, 'cyl', B, x, y + .108, z, .016, .035, .016, '#1a1a1c'); else if (hat) part(D, 'dome', B, x, y + .11, z, .022, .016, .022, hat); };
+    const skaters = (n, r, cols, hat) => { for (let q = 0; q < n; q++) { const a = clock * (.35 + (q % 3) * .07) * (q % 2 ? 1 : -1) + q * 2.1 + k, rr = r * (.55 + (q % 3) * .2);
+      man(Math.cos(a) * rr, cz + Math.sin(a) * rr * .8, -a + (q % 2 ? 0 : Math.PI), cols[q % cols.length], q, 'skate', hat); } };
+    // the ice sheet with snow drifts at its edge, and a trodden path down from the shore
+    part(D, 'cyl', B, 0, iy - .012, cz, .78, .012, .66, '#dfeef4'); part(D, 'cyl', B, 0, iy - .011, cz, .6, .012, .5, '#cfe6ee');
+    for (let q = 0; q < 9; q++) { const a = q * .7 + k; part(D, 'sphere', B, Math.cos(a) * .74, iy - .02, cz + Math.sin(a) * .62, .1, .03, .07, '#f4f8fa'); }
+    part(D, 'box', B, 0, -.03, .3, .18, .03, .5, '#e8ecee', -.15, 0, 0);
+    if (era <= 1) {
+      // fishers crouched at holes cut in the ice, fish laid out, a sledge with a load of furs
+      for (const [x, z] of [[-.3, .9], [.1, 1.2], [.32, .8]]) { part(D, 'cyl', B, x, iy - .005, z, .03, .008, .03, '#2a4a5a'); man(x + .05, z, 0, '#8a6a48', x * 9, 'sit', '#6a5038'); part(D, 'box', B, x + .02, iy + .03, z, .002, .05, .002, '#5a4028', 0, 0, .5); }
+      for (let q = 0; q < 4; q++) part(D, 'box', B, -.22 + q * .035, iy, .82, .012, .006, .05, '#a8b0b8');
+      part(D, 'box', B, .05, iy, .55, .1, .02, .22, '#8a6a48'); part(D, 'sphere', B, .05, iy + .02, .55, .05, .03, .09, '#6a5a48');
+      man(-.05, .6, 1.5, '#7a5a3a', 5, 'walk', '#6a5038');
+    } else if (era <= 3) {
+      // a frost fair: striped booths on the ice, a fire on a stone hearth, skaters, a horse sledge
+      for (const [x, z, c2] of [[-.4, .75, '#a83a2a'], [-.15, .62, '#3a5a8a'], [.4, .78, '#c8a032'], [.3, 1.3, '#a83a2a']]) {
+        for (const s of [-1, 1]) part(D, 'cyl', B, x + s * .06, iy, z, .006, .12, .006, '#6a5038');
+        part(D, 'prism', B, x, iy + .12, z, .16, .06, .12, c2); part(D, 'box', B, x, iy + .04, z + .04, .14, .02, .03, '#8a6a48'); }
+      for (let q = 0; q < 5; q++) part(D, 'sphere', B, Math.cos(q * 1.26) * .05, iy, 1.25 + Math.sin(q * 1.26) * .05, .025, .02, .025, '#6a6560');
+      const fl = .8 + Math.sin(clock * 9 + k) * .2; part(D, 'cone', B, 0, iy, 1.25, .04 * fl, .08 * fl, .04 * fl, '#ff9a3c'); glow(0, iy + .05, 1.25, .35);
+      skaters(5, .5, [col, '#5a3a2a', '#3a3a5a', '#8a2a3a'], era === 3 ? '#2a2a2a' : '#6a5038');
+      const f = (clock * .08 + k * .1) % 1, a = f * Math.PI * 2, sx = Math.cos(a) * .55, sz = cz + Math.sin(a) * .42, M = B.clone().multiply(tmpM.makeTranslation(sx, iy, sz)).multiply(new THREE.Matrix4().makeRotationY(-a));
+      part(D, 'box', M, 0, .02, -.08, .09, .04, .14, '#7a3a2a'); for (const s of [-1, 1]) part(D, 'box', M, s * .04, 0, -.08, .006, .012, .17, '#3a3a3a');
+      miniHorse(D, M, 0, .08, 3);
+      man(.2, .55, 0, '#4a4a5a', 7, 'walk', '#3a3a3a');
+    } else if (era === 4) {
+      // skaters in top hats and long dresses; ice cutters saw blocks and load a sledge for the ice house on shore
+      skaters(6, .48, ['#2a2a30', '#7a2a3a', '#2a3a5a', '#5a2a5a'], 'top');
+      for (let q = 0; q < 6; q++) part(D, 'box', B, .25 + (q % 3) * .07, iy, 1.25 + Math.floor(q / 3) * .07, .06, .005, .06, '#9ac8d8');
+      for (const [x, z] of [[.22, 1.12], [.42, 1.12]]) { man(x, z, 0, '#4a3a2a', x * 10, 'walk', '#3a3a3e'); part(D, 'box', B, x, iy + .05, z + .03, .006, .09, .004, '#8a8a8a', .3 * Math.sin(clock * 6 + x * 20), 0, 0); }
+      part(D, 'box', B, .55, iy, .95, .08, .03, .16, '#6a5038'); for (let q = 0; q < 3; q++) part(D, 'box', B, .55, iy + .03 + q * .03, .91 + (q % 2) * .06, .055, .03, .055, '#a8d8e8');
+      part(D, 'box', B, .4, -.01, -.15, .3, .2, .22, '#7a5a42'); part(D, 'prism', B, .4, .19, -.15, .34, .12, .26, '#5a4a3a'); part(D, 'box', B, .4, .02, -.039, .08, .12, .004, '#3a2a1a');
+    } else {
+      // a hockey rink with boards and goals, ice-fishing shacks; in the 2000s floodlights and snowmobiles
+      const rw = .5, rl = .34, rz = .95;
+      for (const s of [-1, 1]) { part(D, 'box', B, 0, iy, rz + s * rl, rw * 2, .04, .012, '#e8e8e4'); part(D, 'box', B, s * rw, iy, rz, .012, .04, rl * 2, '#e8e8e4');
+        part(D, 'box', B, s * (rw - .07), iy, rz, .012, .035, .07, '#c83a2a'); }
+      part(D, 'box', B, 0, iy + .001, rz, .006, .002, rl * 2, '#c83a2a');
+      for (let q = 0; q < 6; q++) { const f = Math.sin(clock * (.9 + q * .1) + q * 1.7 + k), x = f * (rw - .12) * (q % 2 ? 1 : -1), z = rz + Math.cos(clock * .7 + q * 2) * (rl - .08);
+        man(x, z, q % 2 ? Math.PI / 2 : -Math.PI / 2, q < 3 ? col : '#e8e8e4', q, 'skate', '#2a2a2a'); }
+      part(D, 'sphere', B, Math.sin(clock * 1.3 + k) * .3, iy, rz + Math.sin(clock * 2.1) * .2, .01, .006, .01, '#111111');
+      for (const [x, z, c2] of [[-.45, 1.45, '#a8543a'], [-.2, 1.52, '#3a6a8a'], [.35, 1.48, '#5a7a3a']]) { part(D, 'box', B, x, iy, z, .1, .09, .09, c2); part(D, 'prism', B, x, iy + .09, z, .11, .04, .1, '#4a4a4a'); part(D, 'cyl', B, x + .03, iy + .1, z, .005, .05, .005, '#3a3a3a'); }
+      if (era >= 6) {
+        for (const [x, z] of [[-rw - .05, rz - rl - .05], [rw + .05, rz - rl - .05], [-rw - .05, rz + rl + .05], [rw + .05, rz + rl + .05]]) { part(D, 'cyl', B, x, iy, z, .006, .3, .006, '#8a8a8a'); part(D, 'box', B, x, iy + .3, z, .05, .025, .02, lit ? '#f4f8ff' : '#c8ccd0'); glow(x, iy + .29, z, .3); }
+        for (const [x, z, a] of [[.6, 1.3, .4], [-.62, .7, 2.2]]) { const M = B.clone().multiply(tmpM.makeTranslation(x, iy, z)).multiply(new THREE.Matrix4().makeRotationY(a));
+          part(D, 'box', M, 0, .012, 0, .05, .025, .12, '#2a2a2e'); part(D, 'box', M, 0, .03, -.01, .045, .03, .07, '#c83a2a'); for (const s of [-1, 1]) part(D, 'box', M, s * .025, 0, .05, .006, .008, .05, '#5a5a5a'); }
+      }
+      man(.0, .45, 0, '#3a4a6a', 9, 'walk', '#c83a2a');
+    }
+  }
+  function updateIce() {
+    if (!iceOn()) return;
+    const D = world.dset;
+    for (const t of sim.tribes.values()) { const st = iceSite(t); if (st) iceFair(D, base(wx(st.x), st.h, wz(st.y), st.head, 1), t, t.id, -.03 - st.h); }
+  }
   function updateLumber() {
     const D = world.dset;
     for (const t of sim.tribes.values()) {
@@ -8710,7 +8804,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       const B = base(wx(x), -.03 + Math.sin(clock * 2 + s.id) * .025, wz(y), s.heading, 1.1);
       if (s.merchant) merchant(world.dset, B, s.era, t.color, s.amt > 0 && s.mode === 'trade'); else ship(world.dset, B, s.era, t.color, STY(t.style), s.id);
     }
-    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateMarkets(); updateMonasteries(); updateUniversities(); updatePolar(); updateSeaWalls(); updateGraves(); updateBandits(); updateRebuild(); updateOases(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
+    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateMarkets(); updateMonasteries(); updateUniversities(); updatePolar(); updateSeaWalls(); updateGraves(); updateBandits(); updateRebuild(); updateOases(); updateIce(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
     const D = world.dset;
     for (const e of sim.effects) {
       if (e.type !== 'torpedo' && e.type !== 'missile') continue;
@@ -9574,6 +9668,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     const c = rebuildSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .3, a: c.head + 2.6 } })); });
   window.addEventListener('focusOasis', e => { const cs = oasisSites(), c = cs[(e.detail.i || 0) % Math.max(1, cs.length)]; window.__oasis = cs.length + (c ? ' era ' + c.era : ''); if (!c) return;
     window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .3, a: c.head + .5 } })); });
+  window.addEventListener('focusIce', e => { world._iceForce = true; const ts = [...sim.tribes.values()].filter(t => iceSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__ice = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return;
+    const c = iceSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .35, a: c.head + Math.PI + .5 } })); });
   window.addEventListener('focusBridge', e => { const rs = []; for (const r of world.tradeRoads || []) { if (r.br === undefined) r.br = bridgesOf(r); for (const br of r.br) rs.push([r, br]); } if (e.detail.era !== undefined) { const f = rs.filter(([r]) => r.era === e.detail.era); if (f.length) rs.splice(0, rs.length, ...f); } const [r, br] = rs[(e.detail.i || 0) % Math.max(1, rs.length)] || []; window.__bridge = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era + ' S ' + br.S.toFixed(2) + ' H ' + br.H.toFixed(2) : ''); if (!r) return; window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: br.x, y: br.y, h: br.yc + br.H * .5, d: e.detail.d || .33, a: br.head + 1.3 } })); });
   window.addEventListener('focusCrossing', e => { const rs = (world.tradeRoads || []).filter(r => (r.c = crossingOf(r))), r = rs[(e.detail.i || 0) % Math.max(1, rs.length)]; window.__cross = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era : ''); if (!r) return; if (e.detail.war) { const w = { since: sim.tick, deaths: 0 }; r.a.wars.set(r.b.id, w); r.b.wars.set(r.a.id, w); } window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: r.c.x, y: r.c.y, h: r.c.h + .2, d: e.detail.d || .33, a: r.c.head + 1.1 } })); });
   window.addEventListener('focusObs', e => { const ts = [...sim.tribes.values()].filter(t => t.members.size >= 8 && obsSite(t)), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__obs = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return; const st = obsSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: st.x, y: st.y + .3, h: st.h, d: e.detail.d || .35 } })); });

@@ -314,6 +314,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Desert oases](docs/oases.png)
 
+- **Winter on the ice:** in snowy lands, when the water by town freezes, its people go out on the ice: fishers at holes with a sledge at first, a frost fair with striped booths, a fire, skaters and a horse sledge in the Middle Ages and the 1600s and 1700s, skaters in top hats and ice cutters sawing blocks for the ice house in the 1800s, a hockey rink with ice-fishing shacks in the 1900s, and a floodlit rink with snowmobiles in the 2000s. It only happens in winter.
+
+  ![Winter on the ice](docs/ice.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
