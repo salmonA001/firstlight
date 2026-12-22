@@ -318,6 +318,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Winter on the ice](docs/ice.png)
 
+- **Rulers' residences:** a large nation's ruler keeps a retreat in the countryside outside the capital, on a rise or with a view of the water when it can: a chieftain's long hall with a feasting fire at first, a moated stone keep with turrets and a drawbridge in the Middle Ages, a baroque palace with a formal garden and fountain in the 1600s and 1700s, a brick country manor with a carriage drive in the 1800s, a presidential retreat with a helipad and a motorcade in the 1900s, and a glass residence behind a security fence in the 2000s. The ruler strolls the grounds with two guards.
+
+  ![Rulers' residences](docs/residences.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
