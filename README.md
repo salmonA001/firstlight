@@ -322,6 +322,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Rulers' residences](docs/residences.png)
 
+- **Missile fields:** modern military powers bury strategic missiles in hardened silos out in open country: in the 1900s a fenced field of concrete silo lids with an earth-covered launch control bunker, a turning radar and a patrol jeep, and in the 2000s a radar dome and mobile launcher trucks that drive out from a camouflaged shelter. Every so often the crew runs a drill and a lid slides open while the missile rises to the rim. At war the field goes on alert with red lights and more guards at the gate.
+
+  ![Missile fields](docs/missiles.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
