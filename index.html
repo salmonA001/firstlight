@@ -7888,6 +7888,102 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     const D = world.dset;
     for (const t of sim.tribes.values()) { const st = missileSite(t); if (st) missileField(D, base(wx(st.x), st.h, wz(st.y), st.head, 1.2), t, t.id); }
   }
+  // ski resorts: from the 1800s, nations with snowy mountains nearby open a ski run on the slopes above town. In the 1800s
+  // a timber hut where skiers climb on foot with skis on their shoulders; in the 1900s a chalet, a chairlift with open
+  // chairs and parked cars; in the 2000s a glass lodge, a gondola, snow cannons and floodlit night skiing. Skiers carve
+  // down the run in zigzags; the lift and run follow the real ground up the mountain side.
+  function skiSite(t) {
+    if (!world.ext || t.era < 4 || t.members.size < 10) return null;
+    world.skiAt = world.skiAt || new Map();
+    const ext = (world.ext.get(t.id) || 2) + 1, key = sim.ownerVersion + ':' + Math.round(ext * 2) + ':' + (world.sites || []).length, c = world.skiAt.get(t.id);
+    if (c && c.v === key) return c.site;
+    const avoid = (world.sites || []).map(st => [st.x, st.y, (st.len || 2) / 2 + 1]);
+    for (const o of sim.tribes.values()) if (Math.hypot(o.camp.x - t.camp.x, o.camp.y - t.camp.y) < 26) {
+      for (const f of [mineSite(o), lumberSite(o), beaconSite(o), oilSite(o), obsSite(o), summitSite(o), monkSite(o), drillSite(o), ranchSite(o), huntSite(o), fairSite(o), tombSite(o), jailSite(o), stageSite(o), gardenSite(o), arsenalSite(o), exploreSite(o), peaceSite(o), marketSite(o), uniSite(o), graveSite(o), rebuildSite(o), palaceSite(o), missileSite(o), ...victorySpots(o), ...windSites(o)]) if (f) avoid.push([f.x, f.y, 2]);
+      for (const f of [...terraceSites(o), ...orchardSites(o)]) avoid.push([f.x, f.y, 1.4]);
+      for (const s of [raceSite(o), airbaseSite(o)]) if (s) for (const i of s.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.4]);
+      const os = o !== t && world.skiAt.get(o.id); if (os && os.site) avoid.push([os.site.x, os.site.y, 3]);
+    }
+    for (const r of (sim.religions || new Map()).values()) { const h = holySite(r); if (h) for (const i of h.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.5]); }
+    for (const c of [...banditSites(), ...polarSites()]) avoid.push([c.x, c.y, 2.5]);
+    const R = Math.ceil(ext + 9);
+    let best = null, bd = 1e9;
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const x = t.camp.x + dx, y = t.camp.y + dy, d = Math.hypot(dx, dy); if (d < ext || d > ext + 9 || x < 3 || y < 3 || x >= W - 3 || y >= H - 3) continue;
+      const i = y * W + x; if ((sim.terrain[i] !== T.HILLS && sim.terrain[i] !== T.GRASS) || (sim.owner[i] && sim.owner[i] !== t.id) || (sim.river && sim.river[i]) || (world.town && world.town[i]) || (world.rockAt && world.rockAt[i] >= 0)) continue;
+      let mx = 0, my = 0, mtn = 0, wet = false;
+      for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) { if (sim.terrain[i + oy * W + ox] === T.MOUNTAIN) { mx += ox; my += oy; mtn++; } if (isWater(x + .5 + ox * .7, y + .5 + oy * .7)) wet = true; }
+      if (!mtn || wet || Math.hypot(mx, my) < .5 || avoid.some(([ux, uy, ur]) => Math.hypot(x + .5 - ux, y + .5 - uy) < ur)) continue;
+      const ml = Math.hypot(mx, my); mx /= ml; my /= ml;
+      const hs = [[-.4, -.4], [.4, -.4], [-.4, .4], [.4, .4], [0, 0]].map(([a, b]) => heightAt(x + .5 + a, y + .5 + b)), sl = Math.max(...hs) - Math.min(...hs); if (sl > .5) continue;
+      const top = heightAt(x + .5 + mx * 1.5, y + .5 + my * 1.5) - hs[4]; if (top < .25 || [.5, 1, 1.5, 1.9].some(w => isWater(x + .5 + mx * w, y + .5 + my * w) || (sim.river && sim.river[Math.floor(y + .5 + my * w) * W + Math.floor(x + .5 + mx * w)]))) continue;
+      const score = d * .3 - Math.min(top, 1.5) * 1.5 - mtn * .3 + sl * 2 + hash(x + 31, y + 9) * .4;
+      if (score < bd) { bd = score; best = { i, x: x + .5, y: y + .5, h: Math.max(...hs) + .005, head: Math.atan2(-mx, -my), mx, my, top: i + Math.round(my) * W + Math.round(mx) }; }
+    }
+    if (best) { const S = 1.2; best.prof = []; for (let q = 0; q <= 6; q++) { const z = .2 - q * .25, w = -z * S; best.prof.push(Math.min(1.6, Math.max(0, (heightAt(best.x + best.mx * w, best.y + best.my * w) - best.h) / S))); } }
+    world.skiAt.set(t.id, { v: key, site: best }); return best;
+  }
+  function skiResort(D, B, t, k, st) {
+    // +z faces home (the lodge), -z climbs the mountain; P(z) is the ground height along the run
+    const era = Math.min(6, t.era), lit = (world.night || 0) > .3, col = t.color, pr = st.prof;
+    const P = z => { const u = Math.max(0, Math.min(6, (.2 - z) / .25)), a = Math.floor(Math.min(5, u)); return pr[a] + (pr[a + 1] - pr[a]) * (u - a); };
+    const glow = (x, y, z, f) => { if (lit && world.beaconFires) { const p = new THREE.Vector3(x, y, z).applyMatrix4(B); world.beaconFires.push([p.x, p.y, p.z, f, false, p.y - y]); } };
+    const jacket = q => ['#c83a2a', '#2a5ac8', '#e8c838', '#3a9a4a', col, '#e86a2a'][q % 6];
+    const skier = (x, z, a, q, lean) => { const y = P(z);
+      for (const s of [-1, 1]) part(D, 'box', B, x + s * .008 * Math.cos(a), y, z - s * .008 * Math.sin(a), .006, .003, .06, '#2a2a2a', 0, a, 0);
+      part(D, 'box', B, x, y + .003, z, .02, .035, .014, '#3a3a4a', 0, a, lean); part(D, 'box', B, x, y + .035, z, .026, .035, .018, jacket(q), 0, a, lean);
+      part(D, 'sphere', B, x + lean * -.03, y + .082, z, .014, .014, .014, '#c9a07a'); part(D, 'dome', B, x + lean * -.03, y + .09, z, .016, .012, .016, era >= 6 ? '#2a2a2a' : jacket(q + 2)); };
+    part(D, 'box', B, 0, -.3, .3, .9, .3, .6, era >= 6 ? '#b8b8b0' : '#a89a7a');
+    // the run: a white strip laid on the ground up the slope, with marker poles
+    for (let q = 0; q < 6; q++) { const z0 = .2 - q * .25, z1 = z0 - .25, y0 = pr[q], y1 = pr[q + 1], L = Math.hypot(.25, y1 - y0);
+      part(D, 'box', B, -.1, (y0 + y1) / 2 - .012, (z0 + z1) / 2, .42, .025, L + .02, '#f4f6fa', Math.atan2(y1 - y0, .25), 0, 0);
+      for (const s of [-1, 1]) part(D, 'cyl', B, -.1 + s * .22, y0, z0, .004, .05, .004, q % 2 ? '#e8e8e8' : (s < 0 ? '#2a5ac8' : '#c83a2a')); }
+    // skiers carve down in zigzags; era 4 skiers then walk back up beside the run with skis on their shoulders
+    const n = era >= 6 ? 6 : era === 5 ? 4 : 3;
+    for (let q = 0; q < n; q++) { const f = (clock * .05 + q / n + k * .13) % 1, z = -1.25 + f * 1.4, ph = f * 14 + q, x = -.1 + Math.sin(ph) * .15; skier(x, z, Math.PI + Math.cos(ph) * .7, q, -Math.cos(ph) * .3); }
+    // the lift: cable from the base station to the top station along the real ground
+    const zb = .3, zt = -1.3, yb = P(zb) + .14, yt = P(zt) + .14, cy = z => yb + (yt - yb) * (zb - z) / (zb - zt), lx = .3;
+    if (era === 4) {
+      for (let q = 0; q < 3; q++) { const f = (clock * .015 + q / 3 + k * .2) % 1, z = .15 - f * 1.3; skier(.22, z, 0, q + 3, 0); part(D, 'box', B, .22, P(z) + .07, z, .004, .004, .1, '#7a5a38', .6, 0, 0); }
+      // a timber ski hut with a stone chimney and a wooden ski jump beside the run
+      part(D, 'box', B, .1, -.01, .5, .3, .13, .2, '#7a5a3a'); part(D, 'prism', B, .1, .12, .5, .34, .1, .26, '#5a4a3a'); part(D, 'box', B, .22, -.01, .45, .05, .26, .05, '#8a8478');
+      part(D, 'box', B, .07, .03, .605, .05, .05, .004, lit ? '#ffd27a' : '#3a3a3a'); glow(.07, .05, .6, .3);
+      part(D, 'box', B, -.42, P(-.5), -.5, .08, .1, .5, '#8a6a48', -.35, 0, 0); for (const s of [-1, 1]) part(D, 'cyl', B, -.42 + s * .035, P(-.35), -.35, .006, .1, .006, '#6a5038');
+      for (let q = 0; q < 6; q++) part(D, 'cone', B, .1 + (q % 2) * .08, -.01, .25 - q * .03, .015, .07, .015, '#e8e8e4'); // skis stood in the snow
+      return;
+    }
+    const base = (z, y) => { part(D, 'box', B, lx, y - .14, z, .12, .1, .1, era >= 6 ? '#c8ccd0' : '#9a8a72'); part(D, 'box', B, lx, y - .04, z, .14, .015, .12, era >= 6 ? '#5a6a7a' : '#6a5a48');
+      part(D, 'cyl', B, lx, y - .01, z, .05, .012, .05, '#4a4a4a'); };
+    base(zb, yb); base(zt, yt);
+    for (const s of [-1, 1]) { const x = lx + s * .04, L = Math.hypot(zb - zt, yt - yb); part(D, 'box', B, x, (yb + yt) / 2, (zb + zt) / 2, .003, .003, L, '#2a2a2a', Math.atan2(yt - yb, zb - zt), 0, 0); }
+    for (const z of [-.05, -.5, -.95]) { const g = P(z), top = Math.max(g + .05, cy(z)); part(D, 'cyl', B, lx, g - .02, z, .01, top - g + .02, .01, '#6a6a6a'); part(D, 'box', B, lx, top, z, .1, .008, .008, '#5a5a5a'); }
+    const m = era >= 6 ? 5 : 8;
+    for (let q = 0; q < m; q++) for (const s of [-1, 1]) {
+      const f = ((clock * .03 + q / m) * s % 1 + 1) % 1, z = zb + (zt - zb) * f, y = cy(z), x = lx + s * .04;
+      if (era >= 6) { part(D, 'box', B, x, y - .055, z, .035, .045, .04, q % 2 ? col : '#e8e8e8'); part(D, 'box', B, x, y - .04, z, .037, .02, .042, '#7ab0d0'); part(D, 'box', B, x, y - .01, z, .003, .012, .003, '#3a3a3a'); }
+      else { part(D, 'box', B, x, y - .04, z, .004, .04, .004, '#3a3a3a'); part(D, 'box', B, x, y - .045, z, .035, .006, .02, '#4a4a4a'); if (s > 0 && q % 2) part(D, 'box', B, x, y - .04, z, .02, .025, .014, jacket(q)); }
+    }
+    // the lodge at the bottom: a steep-roofed chalet (1900s) or a glass lodge with a terrace (2000s)
+    if (era === 5) {
+      part(D, 'box', B, -.05, -.01, .5, .34, .14, .2, '#e8dcc0'); part(D, 'box', B, -.05, .13, .5, .34, .06, .2, '#7a5a3a'); part(D, 'prism', B, -.05, .19, .5, .4, .14, .28, '#5a3a2a');
+      for (let q = -2; q <= 2; q++) part(D, 'box', B, -.05 + q * .06, .05, .605, .03, .04, .004, lit ? '#ffd27a' : '#4a5a6a');
+      glow(-.05, .08, .6, .4);
+      for (let q = 0; q < 3; q++) { const cx = -.32 + q * .1; part(D, 'box', B, cx, -.01, .74, .05, .03, .09, ['#c83a2a', '#3a5a8a', '#e8e0c8'][q]); part(D, 'box', B, cx, .02, .73, .045, .02, .05, '#3a3a3a'); }
+    } else {
+      part(D, 'box', B, -.05, -.01, .5, .38, .16, .22, '#d8dce0'); part(D, 'box', B, -.05, .02, .615, .36, .1, .006, lit ? '#ffe0a0' : '#7ab0d0'); part(D, 'box', B, -.05, .15, .5, .42, .015, .26, '#4a5058');
+      part(D, 'box', B, -.05, -.01, .66, .38, .02, .1, '#8a6a48'); for (let q = -2; q <= 2; q++) { part(D, 'cyl', B, -.05 + q * .07, .01, .67, .02, .003, .02, '#e8e8e8'); part(D, 'cyl', B, -.05 + q * .07, .01, .67, .002, .05, .002, '#9a9a9a'); part(D, 'cone', B, -.05 + q * .07, .05, .67, .03, .02, .03, q % 2 ? col : '#e8e8e8'); }
+      glow(-.05, .08, .62, .5);
+      // snow cannons blowing a plume over the run, and floodlights for night skiing
+      for (const [x, z] of [[-.36, -.2], [.12, -.7]]) { const y = P(z); part(D, 'cyl', B, x, y, z, .008, .07, .008, '#7a7a7a'); part(D, 'cyl', B, x, y + .07, z, .02, .05, .02, '#e8c838', 1, 0, 0);
+        for (let q = 0; q < 4; q++) { const f = (clock * .8 + q / 4) % 1; part(D, 'sphere', B, x, y + .08 + f * .05, z - .05 - f * .12, .01 + f * .02, .01 + f * .02, .01 + f * .02, '#ffffff'); } }
+      for (const z of [-.25, -.85]) { const y = P(z); part(D, 'cyl', B, -.36, y, z, .005, .16, .005, '#6a6a6a'); part(D, 'box', B, -.36, y + .16, z, .03, .015, .015, lit ? '#fff4d0' : '#9a9a9a'); glow(-.36, .16 + y, z, .35); }
+      for (let q = 0; q < 4; q++) { const cx = -.36 + q * .09; part(D, 'box', B, cx, -.01, .76, .05, .028, .09, ['#e8e8e8', '#2a2a2a', '#3a5a8a', '#8a2a2a'][q]); part(D, 'box', B, cx, .018, .755, .046, .02, .05, '#2a3038'); }
+    }
+  }
+  function updateSki() {
+    const D = world.dset;
+    for (const t of sim.tribes.values()) { const st = skiSite(t); if (st) skiResort(D, base(wx(st.x), st.h, wz(st.y), st.head, 1.2), t, t.id, st); }
+  }
   function updateLumber() {
     const D = world.dset;
     for (const t of sim.tribes.values()) {
@@ -9012,7 +9108,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       const B = base(wx(x), -.03 + Math.sin(clock * 2 + s.id) * .025, wz(y), s.heading, 1.1);
       if (s.merchant) merchant(world.dset, B, s.era, t.color, s.amt > 0 && s.mode === 'trade'); else ship(world.dset, B, s.era, t.color, STY(t.style), s.id);
     }
-    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateMarkets(); updateMonasteries(); updateUniversities(); updatePolar(); updateSeaWalls(); updateGraves(); updateBandits(); updateRebuild(); updateOases(); updateIce(); updatePalaces(); updateMissiles(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
+    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateMarkets(); updateMonasteries(); updateUniversities(); updatePolar(); updateSeaWalls(); updateGraves(); updateBandits(); updateRebuild(); updateOases(); updateIce(); updatePalaces(); updateMissiles(); updateSki(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
     const D = world.dset;
     for (const e of sim.effects) {
       if (e.type !== 'torpedo' && e.type !== 'missile') continue;
@@ -9566,6 +9662,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     for (const c of oasisSites()) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) world.siteClear.add(c.i + d);   // and oases
     for (const t of sim.tribes.values()) { const c = palaceSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) if (!(world.town && world.town[c.i + d])) world.siteClear.add(c.i + d); }   // and rulers' residences
     for (const t of sim.tribes.values()) { const c = missileSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) if (!(world.town && world.town[c.i + d])) world.siteClear.add(c.i + d); }   // and missile fields
+    for (const t of sim.tribes.values()) { const c = skiSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1, c.top - c.i]) if (!(world.town && world.town[c.i + d])) world.siteClear.add(c.i + d); }   // and ski resorts
       // and the terraced hillsides   // and the hilltop beacon   // and a clearing for the logging camp
                       // and for observatories               // and for the shipyard
     for (const bw of borderWalls()) drawBorderWall(S, bw, lamps);
@@ -9885,6 +9982,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   window.addEventListener('focusMissile', e => { if (e.detail.mil) for (const t of sim.tribes.values()) t.ai.strategy = 'military';
     const ts = [...sim.tribes.values()].filter(t => missileSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__missile = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return;
     const c = missileSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .32, a: c.head + .5 } })); });
+  window.addEventListener('focusSki', e => {
+    const ts = [...sim.tribes.values()].filter(t => skiSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__ski = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return;
+    const c = skiSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x - c.mx * .4, y: c.y - c.my * .4, h: c.h + .3, d: e.detail.d || .38, a: c.head + .7 } })); });
   window.addEventListener('focusBridge', e => { const rs = []; for (const r of world.tradeRoads || []) { if (r.br === undefined) r.br = bridgesOf(r); for (const br of r.br) rs.push([r, br]); } if (e.detail.era !== undefined) { const f = rs.filter(([r]) => r.era === e.detail.era); if (f.length) rs.splice(0, rs.length, ...f); } const [r, br] = rs[(e.detail.i || 0) % Math.max(1, rs.length)] || []; window.__bridge = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era + ' S ' + br.S.toFixed(2) + ' H ' + br.H.toFixed(2) : ''); if (!r) return; window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: br.x, y: br.y, h: br.yc + br.H * .5, d: e.detail.d || .33, a: br.head + 1.3 } })); });
   window.addEventListener('focusCrossing', e => { const rs = (world.tradeRoads || []).filter(r => (r.c = crossingOf(r))), r = rs[(e.detail.i || 0) % Math.max(1, rs.length)]; window.__cross = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era : ''); if (!r) return; if (e.detail.war) { const w = { since: sim.tick, deaths: 0 }; r.a.wars.set(r.b.id, w); r.b.wars.set(r.a.id, w); } window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: r.c.x, y: r.c.y, h: r.c.h + .2, d: e.detail.d || .33, a: r.c.head + 1.1 } })); });
   window.addEventListener('focusObs', e => { const ts = [...sim.tribes.values()].filter(t => t.members.size >= 8 && obsSite(t)), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__obs = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return; const st = obsSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: st.x, y: st.y + .3, h: st.h, d: e.detail.d || .35 } })); });

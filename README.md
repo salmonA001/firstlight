@@ -326,6 +326,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Missile fields](docs/missiles.png)
 
+- **Ski resorts:** from the 1800s, towns with snowy mountains close by open a ski run on the slopes above them. The run and the lift follow the real ground up the mountain side, and skiers carve down in zigzags. In the 1800s skiers climb back up on foot beside a timber hut; in the 1900s a chalet, a chairlift and parked cars; in the 2000s a glass lodge with a terrace, a gondola, snow cannons and floodlights for night skiing.
+
+  ![Ski resorts](docs/ski.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
