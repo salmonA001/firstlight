@@ -330,6 +330,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Ski resorts](docs/ski.png)
 
+- **Steelworks:** industrial nations smelt iron and steel on the edge of town, close to their mine. In the 1800s brick blast furnaces, coke ovens and tall chimneys with ore wagons on a rail siding; in the 1900s steel furnace towers with hot-blast stoves, a converter hall glowing inside and a gantry crane; in the 2000s a clean electric arc furnace hall with a steam stack, a coil yard and lorries. Smoke rolls out and the furnaces glow, and workers in helmets walk between the furnace and the siding.
+
+  ![Steelworks](docs/steelworks.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
