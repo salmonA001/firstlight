@@ -334,6 +334,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Steelworks](docs/steelworks.png)
 
+- **Front-line trenches:** when two nations from the 1800s on are at war, a front forms halfway between their capitals: zigzag trenches with sandbags and barbed wire face each other across a cratered no man's land, each manned by soldiers in their own colours with field guns behind. Shells burst between the lines; the 1900s add concrete pillboxes and flares at night, and the 2000s swap the wire for earth berms, armoured vehicles and a circling drone. The front disappears when peace is made.
+
+  ![Front-line trenches](docs/trenches.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)

@@ -8071,6 +8071,85 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     const D = world.dset;
     for (const t of sim.tribes.values()) { const st = steelSite(t); if (st) steelworks(D, base(wx(st.x), st.h, wz(st.y), st.head, 1.2), t, t.id); }
   }
+  // front-line trenches: when two industrial nations are at war, a front forms halfway between their capitals. In the
+  // 1800s zigzag trenches with timber walls, sandbags and barbed wire on both sides of a cratered no man's land; in the
+  // 1900s concrete pillboxes, machine-gun nests and flares over the wire at night; in the 2000s earth berms, armoured
+  // vehicles and drones. Shells burst in no man's land and soldiers in each nation's colours man their own line.
+  function frontOf(t) {
+    if (!world.ext || t.era < 4) return null;
+    let best = null, bd = 1e9;
+    for (const id of t.wars.keys()) { const o = sim.tribes.get(id); if (!o || o.id < t.id || o.era < 4) continue; const d = Math.hypot(o.camp.x - t.camp.x, o.camp.y - t.camp.y); if (d < 8 || d > 48) continue; if (d < bd) { bd = d; best = o; } }
+    return best;
+  }
+  function trenchSite(t) {
+    const o = frontOf(t); if (!o) return null;
+    world.trenchAt = world.trenchAt || new Map();
+    const key = sim.ownerVersion + ':' + o.id + ':' + (world.sites || []).length, c = world.trenchAt.get(t.id);
+    if (c && c.v === key) return c.site;
+    const mx = (t.camp.x + o.camp.x) / 2 + .5, my = (t.camp.y + o.camp.y) / 2 + .5, head = Math.atan2(o.camp.x - t.camp.x, o.camp.y - t.camp.y), ca = Math.cos(head), sa = Math.sin(head);
+    const avoid = (world.sites || []).map(st => [st.x, st.y, (st.len || 2) / 2 + 1]);
+    for (const q of sim.tribes.values()) if (Math.hypot(q.camp.x - mx, q.camp.y - my) < 34) {
+      for (const f of [mineSite(q), lumberSite(q), beaconSite(q), oilSite(q), obsSite(q), yardSite(q), saltSite(q), fishSite(q), plagueSite(q), drillSite(q), ranchSite(q), huntSite(q), fairSite(q), tombSite(q), jailSite(q), stageSite(q), gardenSite(q), arsenalSite(q), exploreSite(q), navalSite(q), peaceSite(q), marketSite(q), monkSite(q), uniSite(q), seaWallSite(q), graveSite(q), rebuildSite(q), iceSite(q), palaceSite(q), missileSite(q), skiSite(q), steelSite(q), ...victorySpots(q), ...windSites(q)]) if (f) avoid.push([f.x, f.y, 2.2]);
+      for (const s of [raceSite(q), airbaseSite(q)]) if (s) for (const i of s.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 2]);
+      const og = q !== t && world.trenchAt.get(q.id); if (og && og.site) avoid.push([og.site.x, og.site.y, 3]);
+    }
+    for (const q of sim.tribes.values()) if (Math.hypot(q.camp.x - mx, q.camp.y - my) < 34) { avoid.push([q.camp.x + .5, q.camp.y + .5, (world.ext.get(q.id) || 2) + 2]); for (const f of [...terraceSites(q), ...orchardSites(q)]) avoid.push([f.x, f.y, 1.8]); }
+    // local x runs along the front, z points at the enemy; sample the strip the trenches cover
+    const pts = []; for (let a = -3; a <= 3; a++) for (const b of [-1, 0, 1]) pts.push([a * .3, b * .5]);
+    let best = null, bd = 1e9;
+    for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) {
+      const x = Math.floor(mx) + dx, y = Math.floor(my) + dy; if (x < 3 || y < 3 || x >= W - 3 || y >= H - 3) continue;
+      const i = y * W + x, trn = sim.terrain[i]; if ((trn !== T.GRASS && trn !== T.SAND && trn !== T.HILLS) || (sim.river && sim.river[i]) || (world.rockAt && world.rockAt[i] >= 0)) continue;
+      if (avoid.some(([ux, uy, ur]) => Math.hypot(x + .5 - ux, y + .5 - uy) < ur)) continue;
+      let ok = true; const hs = [];
+      for (const [lx, lz] of pts) { const px = x + .5 + (lx * ca + lz * sa) * 1.2, py = y + .5 + (-lx * sa + lz * ca) * 1.2, j = Math.floor(py) * W + Math.floor(px);
+        if (isWater(px, py) || (world.town && world.town[j]) || sim.terrain[j] === T.MOUNTAIN || sim.terrain[j] === T.FARM || (sim.owner[j] && sim.owner[j] !== t.id && sim.owner[j] !== o.id)) { ok = false; break; } hs.push(heightAt(px, py)); }
+      if (!ok) continue; const sl = Math.max(...hs) - Math.min(...hs); if (sl > .35) continue;
+      const score = Math.hypot(x + .5 - mx, y + .5 - my) + sl * 5;
+      if (score < bd) { bd = score; best = { i, x: x + .5, y: y + .5, h: hs.reduce((a, b) => a + b) / hs.length, head, o }; }
+    }
+    world.trenchAt.set(t.id, { v: key, site: best }); return best;
+  }
+  function frontLine(D, B, t, o, k) {
+    const era = Math.min(6, Math.max(t.era, o.era)), lit = (world.night || 0) > .3;
+    const glow = (x, y, z, f) => { if (world.beaconFires) { const p = new THREE.Vector3(x, y, z).applyMatrix4(B); world.beaconFires.push([p.x, p.y, p.z, f, false, p.y - y]); } };
+    const mud = era >= 6 ? '#8a7a5a' : '#6a5a42';
+    part(D, 'box', B, 0, -.3, 0, 1.9, .3, 1.15, mud);
+    for (let q = 0; q < 14; q++) { const x = (hash(q, k) - .5) * 1.6, z = (hash(k, q + 3) - .5) * .36, r = .03 + hash(q + 9, k) * .05; part(D, 'cyl', B, x, -.012, z, r, .014, r, '#4a3e2e'); part(D, 'cyl', B, x, -.008, z, r * .7, .012, r * .7, '#3a3022'); }
+    // each side: a zigzag trench (dark cut with sandbag lips), wire in front, soldiers and a flag
+    for (const side of [-1, 1]) {
+      const n = side < 0 ? t : o, col = n.color, z0 = side * .36, ang = side < 0 ? Math.PI : 0;
+      for (let q = 0; q < 8; q++) { const x = -.84 + q * .24, zz = z0 + (q % 2 ? .04 : -.04) * side;
+        part(D, 'box', B, x, -.028, zz, .25, .031, .07, '#2a241c', 0, (q % 2 ? .3 : -.3), 0);
+        for (const e of [-1, 1]) part(D, 'box', B, x, -.005, zz + e * .045, .25, era >= 6 ? .035 : .022, .02, era >= 6 ? '#a8946a' : '#9a8a62', 0, (q % 2 ? .3 : -.3), 0);
+        if (era === 4) part(D, 'box', B, x, -.03, zz - .035, .24, .03, .006, '#6a5038', 0, (q % 2 ? .3 : -.3), 0); }
+      // barbed wire on crossed stakes toward no man's land
+      if (era <= 5) for (let q = 0; q < 12; q++) { const x = -.85 + q * .155, z = side * .2; part(D, 'box', B, x, -.01, z, .004, .05, .004, '#5a4a3a', 0, 0, .4); part(D, 'box', B, x, -.01, z, .004, .05, .004, '#5a4a3a', 0, 0, -.4); }
+      if (era <= 5) for (const h of [.02, .035]) part(D, 'box', B, 0, h, side * .2, 1.7, .002, .002, '#7a7a7a');
+      // soldiers: helmets peeking over the parapet, a few walking along the trench
+      const helm = era === 4 ? (side < 0 ? '#5a6a7a' : '#6a5a4a') : era === 5 ? '#4a5a3a' : '#5a6248';
+      for (let q = 0; q < 6; q++) { const walk = q >= 4, f = (clock * .04 + q * .3 + k * .1) % 1, x = walk ? -.8 + f * 1.6 : -.7 + q * .45, zz = z0 + (walk ? 0 : -side * .01);
+        part(D, 'box', B, x, -.03, zz, .028, .05, .02, helm, 0, ang, 0); part(D, 'sphere', B, x, .026, zz, .014, .014, .014, '#c9a07a'); part(D, 'dome', B, x, .034, zz, .019, .012, .019, helm);
+        if (!walk) part(D, 'box', B, x, .02, zz + side * .02, .004, .004, .06, '#2a2a2a'); }
+      part(D, 'cyl', B, .75, -.01, z0 - side * .1, .005, .2, .005, '#8a8a8a'); part(D, 'box', B, .79, .16, z0 - side * .1, .08, .05, .004, col, 0, 0, Math.sin(clock * 4 + side) * .2);
+      // behind the line: a field gun (1800s-1900s) or an armoured vehicle (2000s), plus a pillbox in the 1900s
+      const gx = -.45 * side, gz = z0 - side * .16;
+      if (era <= 5) { const rec = ((clock * .4 + side * .5 + k * .1) % 1) < .06; part(D, 'box', B, gx, .01, gz, .06, .03, .05, '#4a4a3a', 0, ang, 0); part(D, 'cyl', B, gx, .035, gz - side * (rec ? .01 : .02), .01, .08, .01, '#3a3a3a', side * (Math.PI / 2 - .35), 0, 0);
+        for (const e of [-1, 1]) part(D, 'cyl', B, gx + e * .035, .02, gz, .022, .008, .022, '#5a4a32', 0, 0, Math.PI / 2);
+        if (rec) { part(D, 'sphere', B, gx, .07, gz + side * .07, .03, .03, .03, '#ffd27a'); glow(gx, .07, gz + side * .07, .4); } }
+      else { const f = Math.sin(clock * .3 + side + k) * .3; part(D, 'box', B, gx + f, .01, gz, .12, .04, .07, '#5a6248', 0, ang + Math.PI / 2, 0); part(D, 'box', B, gx + f, .05, gz, .05, .025, .05, '#4a5238'); part(D, 'cyl', B, gx + f, .065, gz, .006, .08, .006, '#2a2a2a', side * Math.PI / 2, 0, 0); }
+      if (era >= 5) { part(D, 'box', B, .3 * side, -.01, z0 - side * .03, .1, .05, .08, '#a8a69e'); part(D, 'box', B, .3 * side, .02, z0 + side * .012, .06, .008, .004, '#1a1a1a'); }
+    }
+    // shells burst in no man's land; flares hang over it at night (1900s); a drone circles in the 2000s
+    for (let q = 0; q < 3; q++) { const f = (clock * .35 + q / 3 + k * .1) % 1; if (f > .25) continue; const x = (hash(q, Math.floor(clock * .35 + q / 3)) - .5) * 1.4, z = (hash(Math.floor(clock * .35 + q / 3), q + 5) - .5) * .25, r = .02 + f * .25;
+      part(D, 'sphere', B, x, .01 + r * .4, z, r * .6, r * .6, r * .6, f < .08 ? '#ffb040' : '#6a5a4a'); if (f < .08) glow(x, .04, z, .5); }
+    if (era === 5 && lit) for (let q = 0; q < 2; q++) { const f = (clock * .2 + q * .5) % 1, x = -.4 + q * .8; part(D, 'sphere', B, x, .1 + Math.sin(f * Math.PI) * .25, (q ? .05 : -.05), .012, .012, .012, '#fff4c0'); glow(x, .1 + Math.sin(f * Math.PI) * .25, 0, .45); }
+    if (era >= 6) { const a = clock * .6 + k; part(D, 'box', B, Math.cos(a) * .5, .45, Math.sin(a) * .25, .04, .008, .04, '#3a3a3a', 0, -a, 0); for (const s of [-1, 1]) part(D, 'box', B, Math.cos(a) * .5, .455, Math.sin(a) * .25, .07, .003, .01, '#5a5a5a', 0, -a + s * .8, 0); }
+  }
+  function updateTrenches() {
+    const D = world.dset;
+    for (const t of sim.tribes.values()) { const st = trenchSite(t); if (st && st.o.wars.has(t.id)) frontLine(D, base(wx(st.x), st.h, wz(st.y), st.head, 1.2), t, st.o, t.id); }
+  }
   function updateLumber() {
     const D = world.dset;
     for (const t of sim.tribes.values()) {
@@ -9195,7 +9274,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       const B = base(wx(x), -.03 + Math.sin(clock * 2 + s.id) * .025, wz(y), s.heading, 1.1);
       if (s.merchant) merchant(world.dset, B, s.era, t.color, s.amt > 0 && s.mode === 'trade'); else ship(world.dset, B, s.era, t.color, STY(t.style), s.id);
     }
-    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateMarkets(); updateMonasteries(); updateUniversities(); updatePolar(); updateSeaWalls(); updateGraves(); updateBandits(); updateRebuild(); updateOases(); updateIce(); updatePalaces(); updateMissiles(); updateSki(); updateSteel(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
+    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateMarkets(); updateMonasteries(); updateUniversities(); updatePolar(); updateSeaWalls(); updateGraves(); updateBandits(); updateRebuild(); updateOases(); updateIce(); updatePalaces(); updateMissiles(); updateSki(); updateSteel(); updateTrenches(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
     const D = world.dset;
     for (const e of sim.effects) {
       if (e.type !== 'torpedo' && e.type !== 'missile') continue;
@@ -9751,6 +9830,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     for (const t of sim.tribes.values()) { const c = missileSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) if (!(world.town && world.town[c.i + d])) world.siteClear.add(c.i + d); }   // and missile fields
     for (const t of sim.tribes.values()) { const c = skiSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1, c.top - c.i]) if (!(world.town && world.town[c.i + d])) world.siteClear.add(c.i + d); }   // and ski resorts
     for (const t of sim.tribes.values()) { const c = steelSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) if (!(world.town && world.town[c.i + d])) world.siteClear.add(c.i + d); }   // and steelworks
+    for (const t of sim.tribes.values()) { const c = trenchSite(t); if (c) for (const d of [-2 * W - 2, -2 * W - 1, -2 * W, -2 * W + 1, -2 * W + 2, -W - 2, -W - 1, -W, -W + 1, -W + 2, -2, -1, 0, 1, 2, W - 2, W - 1, W, W + 1, W + 2, 2 * W - 2, 2 * W - 1, 2 * W, 2 * W + 1, 2 * W + 2]) if (!(world.town && world.town[c.i + d])) world.siteClear.add(c.i + d); }   // and front-line trenches
       // and the terraced hillsides   // and the hilltop beacon   // and a clearing for the logging camp
                       // and for observatories               // and for the shipyard
     for (const bw of borderWalls()) drawBorderWall(S, bw, lamps);
@@ -10076,6 +10156,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   window.addEventListener('focusSteel', e => {
     const ts = [...sim.tribes.values()].filter(t => steelSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__steel = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return;
     const c = steelSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .32, a: c.head + .5 } })); });
+  window.addEventListener('focusTrench', e => { if (e.detail.war) { const ts = [...sim.tribes.values()].filter(t => t.era >= 4).sort((a, b) => a.id - b.id); for (const A of ts) { const B = ts.filter(b => b !== A && !A.wars.has(b.id)).sort((a, b) => Math.hypot(a.camp.x - A.camp.x, a.camp.y - A.camp.y) - Math.hypot(b.camp.x - A.camp.x, b.camp.y - A.camp.y))[0]; if (B && !A.wars.size) { const w = { since: sim.tick, deaths: 0 }; A.wars.set(B.id, w); B.wars.set(A.id, w); } } }
+    const ts = [...sim.tribes.values()].filter(t => trenchSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__trench = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return;
+    const c = trenchSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .4, a: c.head + 1.1 } })); });
   window.addEventListener('focusBridge', e => { const rs = []; for (const r of world.tradeRoads || []) { if (r.br === undefined) r.br = bridgesOf(r); for (const br of r.br) rs.push([r, br]); } if (e.detail.era !== undefined) { const f = rs.filter(([r]) => r.era === e.detail.era); if (f.length) rs.splice(0, rs.length, ...f); } const [r, br] = rs[(e.detail.i || 0) % Math.max(1, rs.length)] || []; window.__bridge = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era + ' S ' + br.S.toFixed(2) + ' H ' + br.H.toFixed(2) : ''); if (!r) return; window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: br.x, y: br.y, h: br.yc + br.H * .5, d: e.detail.d || .33, a: br.head + 1.3 } })); });
   window.addEventListener('focusCrossing', e => { const rs = (world.tradeRoads || []).filter(r => (r.c = crossingOf(r))), r = rs[(e.detail.i || 0) % Math.max(1, rs.length)]; window.__cross = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era : ''); if (!r) return; if (e.detail.war) { const w = { since: sim.tick, deaths: 0 }; r.a.wars.set(r.b.id, w); r.b.wars.set(r.a.id, w); } window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: r.c.x, y: r.c.y, h: r.c.h + .2, d: e.detail.d || .33, a: r.c.head + 1.1 } })); });
   window.addEventListener('focusObs', e => { const ts = [...sim.tribes.values()].filter(t => t.members.size >= 8 && obsSite(t)), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__obs = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return; const st = obsSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: st.x, y: st.y + .3, h: st.h, d: e.detail.d || .35 } })); });
