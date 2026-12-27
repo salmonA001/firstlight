@@ -338,6 +338,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Front-line trenches](docs/trenches.png)
 
+- **Gold rush camps:** in wild river valleys below the mountains, prospectors from the nearest nation pan for gold. From the 1600s a tent camp with mules and a rocker box; in the 1800s a boomtown street of false-front shops, a saloon and a bank, with a long sluice fed by a turning water wheel. By the 1900s the rush is over: the town stands abandoned, with tumbleweeds and a gold dredge rusting in the river. In the 2000s it is a heritage site with a tour bus and visitors panning for fun.
+
+  ![Gold rush camps](docs/goldrush.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
