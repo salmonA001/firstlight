@@ -8323,6 +8323,88 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     const busy = []; for (const o of sim.tribes.values()) for (const f of [missileSite(o), trenchSite(o)]) if (f) busy.push(f);
     for (const t of sim.tribes.values()) { const st = parkSite(t); if (st && !busy.some(f => Math.hypot(f.x - st.x, f.y - st.y) < 2.5)) nationalPark(D, base(wx(st.x), st.h, wz(st.y), st.head, 1.2), t, t.id); }
   }
+  // prisoner-of-war camps: while a nation from the 1600s on is at war, captured enemy soldiers are held in a fenced
+  // compound outside town. In the 1600s-1700s a log stockade with huts and a gate; in the 1800s barbed wire, wooden
+  // barracks and a watchtower; in the 1900s searchlight towers sweeping the yard at night; in the 2000s a modern
+  // detention camp of prefab blocks behind a double fence. Prisoners in the enemy's colours walk the yard; guards in
+  // their own colours patrol the wire. The camp empties and goes when peace is made.
+  function powSite(t) {
+    if (!world.ext || t.era < 3 || t.members.size < 8 || !t.wars.size) return null;
+    world.powAt = world.powAt || new Map();
+    const ext = (world.ext.get(t.id) || 2) + 1, key = sim.ownerVersion + ':' + Math.round(ext * 2) + ':' + (world.sites || []).length, c = world.powAt.get(t.id);
+    if (c && c.v === key) return c.site;
+    const avoid = (world.sites || []).map(st => [st.x, st.y, (st.len || 2) / 2 + 1]);
+    for (const o of sim.tribes.values()) if (Math.hypot(o.camp.x - t.camp.x, o.camp.y - t.camp.y) < 26) {
+      for (const f of [mineSite(o), lumberSite(o), beaconSite(o), oilSite(o), obsSite(o), yardSite(o), saltSite(o), fishSite(o), plagueSite(o), drillSite(o), ranchSite(o), huntSite(o), fairSite(o), tombSite(o), jailSite(o), stageSite(o), gardenSite(o), arsenalSite(o), exploreSite(o), navalSite(o), peaceSite(o), marketSite(o), monkSite(o), uniSite(o), seaWallSite(o), graveSite(o), rebuildSite(o), iceSite(o), palaceSite(o), missileSite(o), skiSite(o), steelSite(o), trenchSite(o), parkSite(o), o.port != null && coastSite(o), ...victorySpots(o), ...windSites(o)]) if (f) avoid.push([f.x, f.y, 2.7]);
+      for (const f of [...terraceSites(o), ...orchardSites(o)]) avoid.push([f.x, f.y, 1.4]);
+      for (const s of [raceSite(o), airbaseSite(o)]) if (s) for (const i of s.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.6]);
+      if (o.port != null) avoid.push([o.port % W + .5, ((o.port / W) | 0) + .5, 1.8]);
+      const og = o !== t && world.powAt.get(o.id); if (og && og.site) avoid.push([og.site.x, og.site.y, 3]);
+      if (o !== t) avoid.push([o.camp.x + .5, o.camp.y + .5, (world.ext.get(o.id) || 2) + 2]);
+    }
+    for (const r of (sim.religions || new Map()).values()) { const h = holySite(r); if (h) for (const i of h.tiles) avoid.push([i % W + .5, ((i / W) | 0) + .5, 1.5]); }
+    for (const c of [...coveSites(), ...banditSites(), ...oasisSites(), ...goldSites()]) avoid.push([c.x, c.y, 2.5]);
+    const R = Math.ceil(ext + 7);
+    let best = null, bd = 1e9;
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const x = t.camp.x + dx, y = t.camp.y + dy, d = Math.hypot(dx, dy); if (d < ext + 1 || d > ext + 7 || x < 2 || y < 2 || x >= W - 2 || y >= H - 2) continue;
+      const i = y * W + x, trn = sim.terrain[i]; if ((trn !== T.GRASS && trn !== T.SAND && trn !== T.HILLS) || (sim.owner[i] && sim.owner[i] !== t.id) || (sim.river && sim.river[i]) || (world.town && world.town[i]) || (world.rockAt && world.rockAt[i] >= 0)) continue;
+      let ok = true; for (let a = -1; a <= 1 && ok; a++) for (let b = -1; b <= 1; b++) { const px = x + .5 + b * .55, py = y + .5 + a * .55; if (isWater(px, py) || (world.town && world.town[Math.floor(py) * W + Math.floor(px)])) { ok = false; break; } }
+      if (!ok || avoid.some(([ux, uy, ur]) => Math.hypot(x + .5 - ux, y + .5 - uy) < ur)) continue;
+      const hs = [[-.45, -.45], [.45, -.45], [-.45, .45], [.45, .45], [0, 0]].map(([a, b]) => heightAt(x + .5 + a, y + .5 + b)), sl = Math.max(...hs) - Math.min(...hs); if (sl > .2) continue;
+      const score = d * .3 + sl * 6 + hash(x + 71, y + 29) * .6;
+      if (score < bd) { bd = score; best = { i, x: x + .5, y: y + .5, h: Math.max(...hs) + .005, head: Math.atan2(-dx, -dy) }; }
+    }
+    world.powAt.set(t.id, { v: key, site: best }); return best;
+  }
+  function powCamp(D, B, t, k) {
+    // +z faces home: the gate and guardhouse; huts in rows behind, the yard in the middle
+    const era = Math.min(6, t.era), lit = (world.night || 0) > .3, col = t.color, foe = sim.tribes.get([...t.wars.keys()][0]), fc = foe ? foe.color : '#8a8a8a';
+    const glow = (x, y, z, f) => { if (lit && world.beaconFires) { const p = new THREE.Vector3(x, y, z).applyMatrix4(B); world.beaconFires.push([p.x, p.y, p.z, f, false, p.y - y]); } };
+    const man = (x, z, a, c, q, walk, gun) => { const sw = walk ? Math.sin(clock * 5 + q) * .4 : 0;
+      for (const s of [-1, 1]) part(D, 'box', B, x + s * .01, 0, z, .012, .04, .012, '#3a3a34', s * sw, a, 0);
+      part(D, 'box', B, x, .038, z, .03, .044, .02, c, 0, a, 0); part(D, 'sphere', B, x, .093, z, .015, .015, .015, '#c9a07a');
+      if (gun) { part(D, 'dome', B, x, .1, z, .019, .012, .019, '#4a5a3a'); part(D, 'box', B, x + .015, .05, z, .004, .06, .004, '#2a2a2a', .3, a, 0); } };
+    part(D, 'box', B, 0, -.3, 0, 1.02, .3, 1.02, era >= 6 ? '#9a9688' : '#8a7a5a');
+    part(D, 'box', B, 0, -.004, -.05, .8, .006, .7, era >= 5 ? '#a89a7a' : '#9a8a62');
+    // the perimeter: a log stockade (1600s-1700s) or posts with barbed wire (double fence in the 2000s)
+    for (const s of [-1, 1]) {
+      if (era === 3) { for (let q = 0; q < 14; q++) { part(D, 'cyl', B, -.46 + q * .071, -.01, s * .46, .018, .14, .018, '#7a5a3a'); if (q === 6 || q === 7) { if (s > 0) continue; } part(D, 'cyl', B, s * .46, -.01, -.46 + q * .071, .018, .14, .018, '#7a5a3a'); } }
+      else for (const r of era >= 6 ? [.46, .41] : [.46]) {
+        for (let q = -4; q <= 4; q++) { part(D, 'cyl', B, q * .115, -.01, s * r, .005, .12, .005, era >= 6 ? '#9a9a9a' : '#6a5a48'); part(D, 'cyl', B, s * r, -.01, q * .115, .005, .12, .005, era >= 6 ? '#9a9a9a' : '#6a5a48'); }
+        for (const h of [.03, .06, .09]) { part(D, 'box', B, 0, h, s * r, .92, .002, .002, '#7a7a7a'); part(D, 'box', B, s * r, h, 0, .002, .002, .92, '#7a7a7a'); }
+        part(D, 'box', B, 0, .105, s * r, .92, .012, .012, '#9a9a9a'); part(D, 'box', B, s * r, .105, 0, .012, .012, .92, '#9a9a9a');
+      }
+    }
+    // gate and guardhouse on the home side
+    part(D, 'box', B, .2, -.01, .55, .14, .1, .1, era >= 6 ? '#d8d8d0' : '#7a6a52'); part(D, era >= 5 ? 'box' : 'prism', B, .2, .09, .55, .16, era >= 5 ? .015 : .05, .12, '#4a4a3a');
+    part(D, 'box', B, .2, .03, .604, .04, .03, .004, lit ? '#ffd27a' : '#4a5a6a'); glow(.2, .05, .6, .25);
+    part(D, 'cyl', B, .05, -.01, .58, .005, .25, .005, '#c8c8c8'); part(D, 'box', B, .09, .2, .58, .08, .05, .004, col, 0, 0, Math.sin(clock * 4 + k) * .2);
+    // huts in two rows
+    for (let q = 0; q < 6; q++) { const x = -.3 + (q % 3) * .25, z = q < 3 ? -.32 : -.08;
+      if (era >= 6) { part(D, 'box', B, x, -.01, z, .18, .08, .1, '#c8ccc0'); for (let w = -1; w <= 1; w++) part(D, 'box', B, x + w * .05, .03, z + .051, .025, .02, .003, lit ? '#ffe0a0' : '#5a6a7a'); }
+      else if (era === 3) { part(D, 'box', B, x, -.01, z, .16, .07, .1, '#7a5a3a'); part(D, 'prism', B, x, .06, z, .18, .05, .12, '#8a7a52'); }
+      else { part(D, 'box', B, x, -.01, z, .18, .07, .1, '#6a5a48'); part(D, 'prism', B, x, .06, z, .2, .045, .12, era >= 5 ? '#3a3a3a' : '#5a4a3a'); part(D, 'box', B, x + .05, .02, z + .051, .02, .02, .003, lit ? '#ffd27a' : '#3a3a3a'); } }
+    // watchtowers in two corners, with sweeping searchlights in the 1900s and later
+    if (era >= 4) for (const [x, z] of [[-.46, -.46], [.46, .46]]) {
+      for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) part(D, 'box', B, x + a * .03, -.01, z + b * .03, .008, .3, .008, '#5a4a3a');
+      part(D, 'box', B, x, .29, z, .09, .012, .09, '#6a5a48'); part(D, 'box', B, x, .3, z, .09, .04, .004, '#5a4a3a'); part(D, 'pyr', B, x, .36, z, .11, .04, .11, '#4a4a3a'); man(x, z, -Math.atan2(x, z), col, 2, false, true);
+      if (era >= 5) { const a = clock * .6 + (x > 0 ? 3 : 0) + k; part(D, 'cyl', B, x, .34, z, .015, .02, .015, '#3a3a3a');
+        if (lit) { const lx = x * .3 + Math.sin(a) * .2, lz = z * .3 + Math.cos(a) * .2; part(D, 'cyl', B, lx, -.002, lz, .07, .004, .07, '#fff6c8'); glow(lx, .02, lz, .35); } }
+    }
+    // prisoners walk circuits of the yard in the enemy's colours; a few stand in line for food
+    for (let q = 0; q < 6; q++) { const f = (clock * .03 + q / 6 + k * .1) % 1, a = f * Math.PI * 2; man(Math.sin(a) * .22, .2 + Math.cos(a) * .1, a + Math.PI / 2, fc, q, true, false); }
+    for (let q = 0; q < 3; q++) man(-.32 + q * .04, .35, Math.PI / 2, fc, q + 7, false, false);
+    part(D, 'box', B, -.4, -.01, .35, .06, .05, .05, '#7a6a52'); part(D, 'cyl', B, -.4, .04, .35, .02, .03, .02, '#5a5a5a');
+    // guards walk the inside of the wire
+    for (let q = 0; q < 2; q++) { const f = (clock * .025 + q * .5 + k * .1) % 1, per = 3.2, pd = f * per; let x, z, a;
+      if (pd < .8) { x = -.4 + pd; z = .4; a = Math.PI / 2; } else if (pd < 1.6) { x = .4; z = .4 - (pd - .8); a = Math.PI; } else if (pd < 2.4) { x = .4 - (pd - 1.6); z = -.4; a = -Math.PI / 2; } else { x = -.4; z = -.4 + (pd - 2.4); a = 0; }
+      man(x, z, a, col, q + 11, true, true); }
+  }
+  function updatePow() {
+    const D = world.dset;
+    for (const t of sim.tribes.values()) { const st = powSite(t); if (st) powCamp(D, base(wx(st.x), st.h, wz(st.y), st.head, 1.2), t, t.id); }
+  }
   function updateLumber() {
     const D = world.dset;
     for (const t of sim.tribes.values()) {
@@ -9447,7 +9529,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       const B = base(wx(x), -.03 + Math.sin(clock * 2 + s.id) * .025, wz(y), s.heading, 1.1);
       if (s.merchant) merchant(world.dset, B, s.era, t.color, s.amt > 0 && s.mode === 'trade'); else ship(world.dset, B, s.era, t.color, STY(t.style), s.id);
     }
-    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateMarkets(); updateMonasteries(); updateUniversities(); updatePolar(); updateSeaWalls(); updateGraves(); updateBandits(); updateRebuild(); updateOases(); updateIce(); updatePalaces(); updateMissiles(); updateSki(); updateSteel(); updateTrenches(); updateGold(); updateParks(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
+    updateLinks(); updateSeaFx(); if (Q.life) { updateSea(); updateCars(); updateCaravans(); } updateMines(); updateYards(); updateScars(); updateFronts(); updateObs(); updateLumber(); updateBeacons(); updateOil(); updateTerraces(); updateSummits(); updateRefugees(); updateVictories(); updateCrossings(); updateBridges(); updateCoast(); updateHoly(); updateInns(); updateTunnels(); updateOrchards(); updatePlague(); updateSalt(); updateDrill(); updateRanch(); updateDigs(); updateWind(); updateFish(); updateHunts(); updateFairs(); updateRaces(); updateTombs(); updatePrisons(); updateTheatres(); updateGardens(); updateArsenals(); updateExplorers(); updateNaval(); updateCoves(); updateAirbases(); updatePeace(); updateMarkets(); updateMonasteries(); updateUniversities(); updatePolar(); updateSeaWalls(); updateGraves(); updateBandits(); updateRebuild(); updateOases(); updateIce(); updatePalaces(); updateMissiles(); updateSki(); updateSteel(); updateTrenches(); updateGold(); updateParks(); updatePow(); updateCamps(); updateRiverLife(); updateGrass(); updateRuins();
     const D = world.dset;
     for (const e of sim.effects) {
       if (e.type !== 'torpedo' && e.type !== 'missile') continue;
@@ -10006,6 +10088,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     for (const t of sim.tribes.values()) { const c = trenchSite(t); if (c) for (const d of [-2 * W - 2, -2 * W - 1, -2 * W, -2 * W + 1, -2 * W + 2, -W - 2, -W - 1, -W, -W + 1, -W + 2, -2, -1, 0, 1, 2, W - 2, W - 1, W, W + 1, W + 2, 2 * W - 2, 2 * W - 1, 2 * W, 2 * W + 1, 2 * W + 2]) if (!(world.town && world.town[c.i + d])) world.siteClear.add(c.i + d); }   // and front-line trenches
     for (const c of goldSites()) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) if (!(world.town && world.town[c.i + d])) world.siteClear.add(c.i + d);   // and gold rush camps
     for (const t of sim.tribes.values()) { const c = parkSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) if (!(world.town && world.town[c.i + d])) world.siteClear.add(c.i + d); }   // and national parks
+    for (const t of sim.tribes.values()) { const c = powSite(t); if (c) for (const d of [-W - 1, -W, -W + 1, -1, 0, 1, W - 1, W, W + 1]) if (!(world.town && world.town[c.i + d])) world.siteClear.add(c.i + d); }   // and prisoner-of-war camps
       // and the terraced hillsides   // and the hilltop beacon   // and a clearing for the logging camp
                       // and for observatories               // and for the shipyard
     for (const bw of borderWalls()) drawBorderWall(S, bw, lamps);
@@ -10340,6 +10423,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   window.addEventListener('focusPark', e => {
     const ts = [...sim.tribes.values()].filter(t => parkSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__park = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return;
     const c = parkSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .32, a: c.head + .5 } })); });
+  window.addEventListener('focusPow', e => { if (e.detail.war) { const ts = [...sim.tribes.values()].filter(t => t.era >= 3).sort((a, b) => a.id - b.id); for (const A of ts) { const B = ts.filter(b => b !== A && !A.wars.has(b.id)).sort((a, b) => Math.hypot(a.camp.x - A.camp.x, a.camp.y - A.camp.y) - Math.hypot(b.camp.x - A.camp.x, b.camp.y - A.camp.y))[0]; if (B && !A.wars.size) { const w = { since: sim.tick, deaths: 0 }; A.wars.set(B.id, w); B.wars.set(A.id, w); } } }
+    const ts = [...sim.tribes.values()].filter(t => powSite(t)).sort((a, b) => a.id - b.id), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__pow = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return;
+    const c = powSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: c.x, y: c.y, h: c.h + .1, d: e.detail.d || .32, a: c.head + .5 } })); });
   window.addEventListener('focusBridge', e => { const rs = []; for (const r of world.tradeRoads || []) { if (r.br === undefined) r.br = bridgesOf(r); for (const br of r.br) rs.push([r, br]); } if (e.detail.era !== undefined) { const f = rs.filter(([r]) => r.era === e.detail.era); if (f.length) rs.splice(0, rs.length, ...f); } const [r, br] = rs[(e.detail.i || 0) % Math.max(1, rs.length)] || []; window.__bridge = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era + ' S ' + br.S.toFixed(2) + ' H ' + br.H.toFixed(2) : ''); if (!r) return; window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: br.x, y: br.y, h: br.yc + br.H * .5, d: e.detail.d || .33, a: br.head + 1.3 } })); });
   window.addEventListener('focusCrossing', e => { const rs = (world.tradeRoads || []).filter(r => (r.c = crossingOf(r))), r = rs[(e.detail.i || 0) % Math.max(1, rs.length)]; window.__cross = rs.length + (r ? ' ' + r.a.name + '-' + r.b.name + ' era ' + r.era : ''); if (!r) return; if (e.detail.war) { const w = { since: sim.tick, deaths: 0 }; r.a.wars.set(r.b.id, w); r.b.wars.set(r.a.id, w); } window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: r.c.x, y: r.c.y, h: r.c.h + .2, d: e.detail.d || .33, a: r.c.head + 1.1 } })); });
   window.addEventListener('focusObs', e => { const ts = [...sim.tribes.values()].filter(t => t.members.size >= 8 && obsSite(t)), t = ts[(e.detail.i || 0) % Math.max(1, ts.length)]; window.__obs = ts.length + (t ? ' ' + t.name + ' era ' + t.era : ''); if (!t) return; const st = obsSite(t); window.dispatchEvent(new CustomEvent('focusTile', { detail: { x: st.x, y: st.y + .3, h: st.h, d: e.detail.d || .35 } })); });
