@@ -350,6 +350,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Prisoner-of-war camps](docs/powcamps.png)
 
+- **Desalination plants:** modern nations on dry coasts turn sea water into drinking water. An intake pier reaches out to sea with workers walking it, a brine outfall pipe runs back into the water, and a pipeline with a pumping post leads toward town where tanker lorries fill up. In the 1900s it is a distillation plant with evaporator vessels, a smoking boiler house and round storage tanks; in the 2000s long reverse-osmosis halls in the nation's colours with a solar field beside them.
+
+  ![Desalination plants](docs/desalination.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
