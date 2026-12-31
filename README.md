@@ -354,6 +354,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Desalination plants](docs/desalination.png)
 
+- **Geothermal power stations:** modern nations tap the hot ground at the foot of their mountains. Wellheads vent white steam over sulphur-stained ground, silver pipes carry it to a turbine hall, and squat cooling towers breathe clouds while workers in hard hats check the wells. In the 2000s a binary plant with spinning air coolers and a pale blue lagoon spa with bathers and a car park are added.
+
+  ![Geothermal power stations](docs/geothermal.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
