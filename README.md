@@ -362,6 +362,10 @@ There are **53 technologies** across seven eras. They run from Stone Tools, Fire
 
   ![Zoos](docs/zoos.png)
 
+- **Airship fields:** from the late 1800s nations take to the air in lighter-than-air craft. First a balloon field with a gasometer and a tethered hydrogen balloon rising and sinking over its ground crew; in the 1900s a great zeppelin hangar with a second ship inside and a mooring mast where a silver airship swings in the wind; in the 2000s a modern blimp base with a blimp painted in the nation's colours. Another airship cruises a wide loop overhead.
+
+  ![Airship fields](docs/airships.png)
+
 - **Wartime forts:** a nation at war fortifies the side of town facing its nearest enemy, with its colors flying. It starts as a timber watchtower behind a palisade, then becomes a stone tower with battlements, a star fort with cannon, an earthwork redoubt with a field gun, a zigzag trench line with a concrete pillbox and barbed wire, and finally an air defense post with a turning radar and missile launcher.
 
   ![A stone watchtower flying its nation's flag outside a town at war](docs/fort.png)
